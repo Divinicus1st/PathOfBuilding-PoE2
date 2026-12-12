@@ -11,6 +11,7 @@ local m_floor = math.floor
 
 -- Milliseconds of power calculations per frame before yielding back to the UI
 local powerBuilderFrameBudget = 16
+local findBestPassives = LoadModule("Modules/BestPassives")
 
 local buffModeDropList = {
 	{ label = "Unbuffed", buffMode = "UNBUFFED" },
@@ -534,6 +535,8 @@ end
 function CalcsTabClass:BuildPower()
 	if self.powerBuildFlag then
 		self.powerBuildFlag = false
+		-- Discard both the old preview and any suspended search when its inputs change.
+		self.best = self.best and { }
 		self.powerMax = nil
 		self.pathPowerQueue = nil
 		self.powerBuilder = coroutine.create(self.PowerBuilder)
@@ -550,6 +553,17 @@ function CalcsTabClass:BuildPower()
 			if self.build.powerBuilderCallback then
 				self.build.powerBuilderCallback()
 			end
+		end
+	elseif self.best and not self.best.nodes then
+		local best = self.best
+		best.builder = best.builder or coroutine.create(self.BuildBestPassives)
+		local ok, err = coroutine.resume(best.builder, self, best)
+		if not ok then
+			self.best = nil
+			if launch.devMode then
+				error(err)
+			end
+			t_insert(main.toastMessages, "Unable to calculate best passives.")
 		end
 	end
 end
@@ -574,9 +588,7 @@ local function pathNodeSet(path)
 	return nodes
 end
 
--- Estimate the offensive and defensive power of all unallocated nodes
-function CalcsTabClass:PowerBuilder()
-	-- local timer_start = GetTime()
+function CalcsTabClass:GetPowerCalculator()
 	local useFullDPS = self.powerStat and self.powerStat.stat == "FullDPS"
 	local calcFunc, calcBase = self:GetMiscCalculator()
 	if useFullDPS and calcBase.FullDPS then
@@ -590,6 +602,38 @@ function CalcsTabClass:PowerBuilder()
 		local skipEHP = not (self.powerStat and self.powerStat.requiresEHP)
 		calcFunc = function(override) return miscCalcFunc(override, useFullDPS, nil, skipEHP) end
 	end
+	return calcFunc, calcBase, useFullDPS
+end
+
+function CalcsTabClass:GetBestPointBudget()
+	local remaining = self.build.remainingPassivePoints or 0
+	return math.min(self.nodePowerMaxDepth or remaining, remaining)
+end
+
+function CalcsTabClass:BuildBestPassives(best)
+	local calcFunc, calcBase = self:GetPowerCalculator()
+	local function evaluate(nodes)
+		local output = calcFunc({ addNodes = nodes })
+		if self.powerStat and self.powerStat.stat then
+			return self:CalculatePowerStat(self.powerStat, output, calcBase), 0
+		end
+		return self:CalculateCombinedOffDefStat(output, calcBase)
+	end
+	local start = GetTime()
+	local function checkpoint(progress)
+		if GetTime() - start >= powerBuilderFrameBudget then
+			best.progress = m_floor(progress * 100)
+			coroutine.yield()
+			start = GetTime()
+		end
+	end
+	best.nodes, best.count = findBestPassives(self.build.spec, self.mainEnv.grantedPassives, self:GetBestPointBudget(), evaluate, checkpoint)
+	best.builder = nil
+end
+
+-- Estimate the offensive and defensive power of all unallocated nodes
+function CalcsTabClass:PowerBuilder()
+	local calcFunc, calcBase, useFullDPS = self:GetPowerCalculator()
 	local cache = { }
 	-- Defer paths that are only needed by the report to PathPowerBuilder.
 	local pathQueue = { }
@@ -687,6 +731,8 @@ function CalcsTabClass:PowerBuilder()
 					end
 				elseif not self.powerStat or not self.powerStat.ignoreForNodes then
 					local offence, defence = self:CalculateCombinedOffDefStat(output, calcBase)
+					-- The optimiser counts each passive once, independently of the heat map scale.
+					node.power.singleStat, node.power.singleDefence = offence, defence
 					if path and (offence > 0 or defence > 0) then
 						local pathOutput = calcFunc({ addNodes = pathNodeSet(path) })
 						local pathOffence, pathDefence = self:CalculateCombinedOffDefStat(pathOutput, calcBase)
@@ -694,7 +740,6 @@ function CalcsTabClass:PowerBuilder()
 						defence = defence > 0 and pathDefence / #path or 0
 					end
 					node.power.offence, node.power.defence = offence, defence
-					node.power.singleStat = node.power.offence
 					if node.path and not node.ascendancyName then
 						newPowerMax.offence = m_max(newPowerMax.offence, node.power.offence)
 						newPowerMax.defence = m_max(newPowerMax.defence, node.power.defence)
@@ -795,7 +840,7 @@ function CalcsTabClass:CalculateCombinedOffDefStat(original, modified)
 					(original.EnergyShieldRegenRecovery - modified.EnergyShieldRegenRecovery) / 1000
 	local modifiedDps = modified.CombinedDPS + (modified.Minion and modified.Minion.CombinedDPS or 0)
 	local dpsIncr = original.CombinedDPS + (original.Minion and original.Minion.CombinedDPS or 0) - modifiedDps
-	return dpsIncr / modifiedDps, defence
+	return dpsIncr / (modifiedDps ~= 0 and modifiedDps or 1), defence
 end
 
 function CalcsTabClass:GetMiscCalculator()

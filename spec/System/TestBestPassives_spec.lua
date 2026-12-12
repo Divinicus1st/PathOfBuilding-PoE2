@@ -1,0 +1,126 @@
+describe("Show Best", function()
+	local findBestPassives = LoadModule("Modules/BestPassives")
+	local spec, root
+
+	before_each(function()
+		root = { id = 0, linked = { }, alloc = true }
+		spec = { nodes = { [0] = root } }
+	end)
+
+	local function add(parent, score, defence)
+		local node = {
+			id = #spec.nodes + 1, linked = { parent }, path = { },
+			power = { singleStat = score, singleDefence = defence },
+		}
+		spec.nodes[node.id] = node
+		table.insert(parent.linked, node)
+		node.path[1] = node
+		for _, other in ipairs(parent.path or { }) do
+			table.insert(node.path, other)
+		end
+		return node
+	end
+
+	local function sum(nodes)
+		local score, defence = 0, 0
+		for node in pairs(nodes) do
+			score = score + (node.power.singleStat or 0)
+			defence = defence + (node.power.singleDefence or 0)
+		end
+		return score, defence
+	end
+
+	local function solve(points, evaluate, granted)
+		return findBestPassives(spec, granted or { }, points, evaluate or sum, function() end)
+	end
+
+	it("pays for three shared travel nodes once and takes both notables", function()
+		local tempting = add(add(root), 14)
+		local first = add(root)
+		local second = add(first)
+		local third = add(second)
+		local left, right = add(third, 20), add(third, 20)
+		local small = solve(2)
+		assert.is_true(small[tempting])
+		local nodes, count = solve(5)
+		assert.are.equal(5, count)
+		assert.is_true(nodes[first] and nodes[second] and nodes[third] and nodes[left] and nodes[right])
+		assert.is_nil(nodes[tempting])
+		assert.is_nil(left.alloc)
+	end)
+
+	it("prioritises any DPS gain and spends spare points on defence", function()
+		local defence = add(root, 0, 100)
+		local offence = add(root, 0.001)
+		add(root, 0, 50)
+		local one = solve(1)
+		assert.is_true(one[offence])
+		local two = solve(2)
+		assert.is_true(two[offence] and two[defence])
+		offence.power.singleStat = 0
+		assert.is_true(solve(1)[defence])
+	end)
+
+	it("checks whole allocations when their effects are not additive", function()
+		local a, b = add(root, 10), add(root, 9)
+		local c = add(root, 8)
+		local nodes = solve(2, function(set)
+			if set[b] and set[c] then
+				return 50, 0
+			end
+			return sum(set)
+		end)
+		assert.is_true(nodes[b] and nodes[c])
+		assert.is_nil(nodes[a])
+	end)
+
+	it("ignores granted, unreachable and ascendancy nodes and never spends a zero budget", function()
+		local granted = add(root, 100)
+		add(root, 100).ascendancyName = "Other"
+		add(root, 100).path = nil
+		local useful = add(root, 1)
+		local nodes, count = solve(5, nil, { [granted.id] = true })
+		assert.are.equal(1, count)
+		assert.is_true(nodes[useful])
+		local _, none = solve(0)
+		assert.are.equal(0, none)
+	end)
+
+	it("uses remaining points for All and respects the selected depth", function()
+		local tab = setmetatable({ build = { remainingPassivePoints = 105 } }, common.classes.CalcsTab)
+		assert.are.equal(105, tab:GetBestPointBudget())
+		tab.nodePowerMaxDepth = 12
+		assert.are.equal(12, tab:GetBestPointBudget())
+		tab.build.remainingPassivePoints = 3
+		assert.are.equal(3, tab:GetBestPointBudget())
+	end)
+
+	it("allows a running preview to be cancelled or invalidated between frames", function()
+		local completed = 0
+		local tab = setmetatable({
+			build = { },
+			best = { },
+			PowerBuilder = function() end,
+			BuildBestPassives = function(self, best)
+				coroutine.yield()
+				completed = completed + 1
+				best.nodes = { }
+			end,
+		}, common.classes.CalcsTab)
+		tab:BuildPower()
+		assert.are.equal("suspended", coroutine.status(tab.best.builder))
+		tab.best = nil
+		tab:BuildPower()
+		assert.are.equal(0, completed)
+
+		tab.best = { }
+		tab:BuildPower()
+		tab.powerBuildFlag = true
+		tab:BuildPower()
+		assert.is_nil(tab.best.builder)
+		tab:BuildPower()
+		assert.are.equal(0, completed)
+		tab:BuildPower()
+		assert.are.equal(1, completed)
+	end)
+end)

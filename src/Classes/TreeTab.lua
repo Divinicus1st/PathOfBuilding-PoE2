@@ -213,7 +213,7 @@ function TreeTabClass:TreeTab(build)
 
 	-- Control for setting max node depth to limit calculation time of the heat map
 	local function setNodePowerMaxDepth(value)
-		local depth = tonumber(value)
+		local depth = value == "" and 0 or tonumber(value)
 		if self.build.calcsTab.nodePowerMaxDepth ~= depth then
 			self.build.calcsTab.nodePowerMaxDepth = depth
 			self.build.calcsTab.powerBuildFlag = true
@@ -264,6 +264,37 @@ function TreeTabClass:TreeTab(build)
 		function() return self.controls.powerReportList.shown and "Hide Power Report" or "Show Power Report" end, function()
 		self.controls.powerReportList.shown = not self.controls.powerReportList.shown
 	end)
+
+	self.controls.showBest = new("ButtonControl"):ButtonControl({ "LEFT", self.controls.powerReport, "RIGHT" }, { 8, 0, 104, 20 }, function()
+		local best = self.build.calcsTab.best
+		if not best then
+			return "Show Best"
+		elseif not best.nodes then
+			return best.progress and s_format("Cancel %d%%", best.progress) or "Cancel"
+		end
+		return best.count > 0 and "Hide Best" or "No Gain"
+	end, function()
+		local calcs = self.build.calcsTab
+		calcs.best = not calcs.best and { } or nil
+	end)
+	self.controls.showBest.enabled = function()
+		return self.build.calcsTab.best ~= nil or self.build.calcsTab:GetBestPointBudget() > 0
+	end
+	self.controls.showBest.tooltipText = function()
+		local calcs = self.build.calcsTab
+		local budget = calcs:GetBestPointBudget()
+		local best = calcs.best
+		if budget == 0 then
+			return "No passive points available in this range."
+		elseif best and not best.nodes then
+			return "Click to cancel the search. You can keep using the tree."
+		end
+		local target = calcs.powerStat and calcs.powerStat.stat and "Optimise " .. calcs.powerStat.label .. "."
+			or "Prioritise Combined DPS. Defence breaks ties."
+		local detail = best and s_format("%d of %d points highlighted in green.", best.count, budget)
+			or s_format("Preview up to %d points in green, including travel nodes.", budget)
+		return detail .. "\n" .. target .. "\nCompares promising combinations without allocating any passives."
+	end
 
 	-- Power Report List
 	local yPos = self.controls.treeHeatMap.y == 0 and self.controls.specSelect.height + 4 or self.controls.specSelect.height * 2 + 8
@@ -389,15 +420,24 @@ function TreeTabClass:Draw(viewPort, inputEvents)
 								+ self.controls.versionSelect.width + self.controls.versionSelect.x
 								+ (self.isComparing and (self.controls.compareSelect.width + self.controls.compareSelect.x) or 0)
 	
-	local widthSecondLineControls = self.controls.treeSearch.width + 8
+	local searchWidth = main.portraitMode and 200 or 300
+	local widthSecondLineControls = searchWidth + 8
 									--+ self.controls.findTimelessJewel.width + self.controls.findTimelessJewel.x
 									+ self.controls.treeHeatMap.width + 130
 									+ self.controls.nodePowerPerPoint.width + self.controls.nodePowerPerPoint.x
 									+ self.controls.nodePowerMaxDepthSelect.width + self.controls.nodePowerMaxDepthSelect.x
 									+ (self.isCustomMaxDepth and (self.controls.nodePowerMaxDepthCustom.width + self.controls.nodePowerMaxDepthCustom.x) or 0)
 									+ (self.viewer.showHeatMap and (self.controls.treeHeatMapStatSelect.width + self.controls.treeHeatMapStatSelect.x 
-																	+ self.controls.powerReport.width + self.controls.powerReport.x) or 0)
+																	+ self.controls.powerReport.width + self.controls.powerReport.x
+																	+ self.controls.showBest.width + self.controls.showBest.x) or 0)
 	
+	-- Let the search field shrink a little before wrapping the power controls.
+	local overflow = widthFirstLineControls + widthSecondLineControls + rightMargin - viewPort.width
+	if overflow > 0 and overflow <= searchWidth - 200 then
+		searchWidth = searchWidth - overflow
+		widthSecondLineControls = widthSecondLineControls - overflow
+	end
+	self.controls.treeSearch.width = searchWidth
 	-- Check first line
 	if viewPort.width >= widthFirstLineControls + widthSecondLineControls + rightMargin then
 		linesHeight = 0
