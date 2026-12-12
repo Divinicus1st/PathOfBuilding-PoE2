@@ -112,7 +112,7 @@
 	<File name="Classes/ButtonControl.lua" part="program" sha1="dd46384fc87d495e7ef5a11803cfc70360ac8bf1" />
 	<File name="Classes/CalcBreakdownControl.lua" part="program" sha1="6f44686e64e8bbb8948ef32d41cebaae52269624" />
 	<File name="Classes/CalcSectionControl.lua" part="program" sha1="bf4779a4fa11ddc64a191961c31d5a3ba1f3ef1a" />
-	<File name="Classes/CalcsTab.lua" part="program" sha1="345ccc776d78fc1b9388aaf02a4ff6355e017d89" />
+	<File name="Classes/CalcsTab.lua" part="program" sha1="76b39aba48766f318ed3713f0f3d2b4d36e0b175" />
 	<File name="Classes/CheckBoxControl.lua" part="program" sha1="58eada9f320a72c5d87086e0f5ed21d09bd51447" />
 	<File name="Classes/CompareBuySimilar.lua" part="program" sha1="c06bbc41e83246cbb541aeed600182a03de9ca2e" />
 	<File name="Classes/CompareCalcsHelpers.lua" part="program" sha1="37b409accd5d24593d1281598a12574ab89736b9" />
