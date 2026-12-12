@@ -191,7 +191,7 @@ end
 
 -- Compare all accessible additions against the original score, even when
 -- trying to replace a node. A swap must improve the whole allocation.
-local function addBest(best, eligible, roots, removed, evaluate, checkpoint, progress)
+local function addBest(best, eligible, roots, removed, evaluate, checkpoint, from, to)
 	local nodes, candidates = best.nodes, { }
 	for _, node in ipairs(roots) do
 		candidates[node] = true
@@ -206,7 +206,8 @@ local function addBest(best, eligible, roots, removed, evaluate, checkpoint, pro
 		end
 	end
 	local replacement
-	for _, node in ipairs(sortedNodes(candidates)) do
+	local list = sortedNodes(candidates)
+	for i, node in ipairs(list) do
 		if not nodes[node] and node ~= removed then
 			nodes[node] = true
 			local score, defence = evaluate(nodes)
@@ -215,7 +216,7 @@ local function addBest(best, eligible, roots, removed, evaluate, checkpoint, pro
 				best.score, best.defence = score, defence
 				replacement = node
 			end
-			checkpoint(progress)
+			checkpoint(from + (to - from) * (i / #list))
 		end
 	end
 	if replacement then
@@ -227,20 +228,29 @@ end
 local function refine(best, budget, eligible, roots, evaluate, checkpoint, from, to)
 	local nodes = best.nodes
 	local swapLimit = 8
-	local swaps, round = 0, 0
-	local rounds = budget - best.count + swapLimit
-	local function progress()
-		return from + (to - from) * math.min(1, round / rounds)
+	local swaps, progress = 0, from
+	-- A removal can create another round of additions. Re-estimate the work
+	-- left at each round instead of exhausting the progress range too early.
+	local function nextRound()
+		local remaining = budget - best.count + swapLimit - swaps + 1
+		return progress + (to - progress) / remaining
 	end
 	while true do
-		while best.count < budget and addBest(best, eligible, roots, nil, evaluate, checkpoint, progress()) do
+		while best.count < budget do
+			local finish = nextRound()
+			local added = addBest(best, eligible, roots, nil, evaluate, checkpoint, progress, finish)
+			progress = finish
+			if not added then
+				break
+			end
 			best.count = best.count + 1
-			round = round + 1
 		end
 		-- Recheck after each change. An addition can complete a loop, and
 		-- removing one travel node can make another one indispensable.
 		local remove
-		for _, node in ipairs(sortedNodes(nodes)) do
+		local finish = nextRound()
+		local split = swaps == swapLimit and finish or progress + (finish - progress) * 0.2
+		for i, node in ipairs(sortedNodes(nodes)) do
 			nodes[node] = nil
 			if connected(nodes, best.count - 1, roots) then
 				local score, defence = evaluate(nodes)
@@ -249,7 +259,7 @@ local function refine(best, budget, eligible, roots, evaluate, checkpoint, from,
 				end
 			end
 			nodes[node] = true
-			checkpoint(progress())
+			checkpoint(progress + (split - progress) * (i / best.count))
 		end
 		if not remove then
 			break
@@ -259,8 +269,10 @@ local function refine(best, budget, eligible, roots, evaluate, checkpoint, from,
 			-- Keep the freed point even if there is no useful replacement.
 			best.count = best.count - 1
 			best.score, best.defence = remove.score, remove.defence
-		elseif swaps < swapLimit and addBest(best, eligible, roots, remove.node, evaluate, checkpoint, progress()) then
-			swaps, round = swaps + 1, round + 1
+			progress = split
+		elseif swaps < swapLimit and addBest(best, eligible, roots, remove.node, evaluate, checkpoint, split, finish) then
+			swaps = swaps + 1
+			progress = finish
 		else
 			nodes[remove.node] = true
 			break
@@ -291,14 +303,19 @@ local function reconsider(best, previous, budget, eligible, roots, evaluate)
 	end
 end
 
-return function(spec, granted, budget, evaluate, checkpoint, previous)
+return function(spec, granted, budget, evaluate, checkpoint, previous, reference)
 	if budget <= 0 then
 		return { }, 0
 	end
 	local children, parents, total = getBranches(spec, granted, budget)
+	local shortlist = budget <= 15 and 12 or 4
 	-- Spread roughly the same number of full calculations over the point costs.
 	local limit = math.max(4, math.min(24, math.floor(480 / budget)))
 	local processed = 0
+	-- Large budgets spend most of their time evaluating neighbours during
+	-- refinement. Small ones spend more time scoring the initial shortlist.
+	local planEnd = math.min(0.10, budget / 1000)
+	local scoreEnd = planEnd + (0.93 - planEnd) * limit / (limit + budget / 4)
 
 	-- Tree knapsack. Choose how many points to spend in each child branch.
 	-- The parent has already been paid for once, no matter how many children win.
@@ -323,7 +340,7 @@ return function(spec, granted, budget, evaluate, checkpoint, previous)
 						end
 					end
 				end
-				checkpoint(0.35 * processed / total)
+				checkpoint(planEnd * processed / total)
 			end
 			processed = processed + 1
 		end
@@ -334,36 +351,67 @@ return function(spec, granted, budget, evaluate, checkpoint, previous)
 	-- PoB's calculator so interacting passives can change the winning allocation.
 	local plans = solve(spec, budget)
 	local best = { score = 0, defence = 0, nodes = { }, count = 0 }
+	local narrow = best
+	local function wins(candidate, other)
+		return better(candidate.score, candidate.defence, other) or (other.count > 0 and candidate.count > other.count
+			and candidate.score == other.score and candidate.defence == other.defence)
+	end
 	for cost, list in ipairs(plans) do
 		for index, plan in ipairs(list) do
 			local nodes = { }
 			collect(plan, nodes)
 			local score, defence = evaluate(nodes)
-			if better(score, defence, best) or (best.count > 0 and cost > best.count and score == best.score and defence == best.defence) then
-				best = { score = score, defence = defence, nodes = nodes, count = cost }
+			local candidate = { score = score, defence = defence, nodes = nodes, count = cost }
+			if wins(candidate, best) then
+				best = candidate
 			end
-			checkpoint(0.35 + 0.35 * (cost - 1 + index / #list) / #plans)
-		end
-	end
-	for pass = 1, 4 do
-		if not reroute(best, spec, parents, evaluate, checkpoint, 0.70 + 0.025 * (pass - 1)) then
-			break
+			if index <= shortlist and wins(candidate, narrow) then
+				narrow = candidate
+			end
+			checkpoint(planEnd + (scoreEnd - planEnd) * ((cost - 1 + index / #list) / #plans))
 		end
 	end
 	local roots = children[spec]
-	refine(best, budget, parents, roots, evaluate, checkpoint, 0.80, 0.92)
-	local changed = previous and reconsider(best, previous, budget, parents, roots, evaluate)
-	-- Swaps can open a better route between two branches. Rebuild the parent
-	-- links from the selected nodes before trying whole paths again.
-	connected(best.nodes, best.count, roots, parents)
-	for pass = 1, 4 do
-		if not reroute(best, spec, parents, evaluate, checkpoint, 0.92 + 0.01 * (pass - 1)) then
-			break
+	local function improve(plan, links, from, to, prior)
+		local function report(progress)
+			checkpoint(from + (to - from) * progress)
 		end
-		changed = true
+		local function tryRoutes(start)
+			local changed = false
+			for pass = 0, 3 do
+				if not reroute(plan, spec, links, evaluate, report, start + 0.005 * pass) then
+					break
+				end
+				changed = true
+			end
+			return changed
+		end
+		tryRoutes(0)
+		refine(plan, budget, links, roots, evaluate, report, 0.02, 0.97)
+		local changed = prior and reconsider(plan, prior, budget, links, roots, evaluate)
+		-- Swaps can open a better route between two branches. Rebuild the
+		-- parent links from the selected nodes before trying whole paths again.
+		connected(plan.nodes, plan.count, roots, links)
+		if tryRoutes(0.97) or changed then
+			refine(plan, budget, links, roots, evaluate, report, 0.99, 1)
+		end
 	end
-	if changed then
-		refine(best, budget, parents, roots, evaluate, checkpoint, 0.96, 0.99)
+	-- A wider shortlist can have a better initial winner but a worse local
+	-- optimum. If the starting plans differ, finish both before comparing.
+	if narrow ~= best and narrow.count > 0 then
+		local middle = (scoreEnd + 1) / 2
+		improve(narrow, copyTable(parents, true), scoreEnd, middle)
+		improve(best, parents, middle, 1, previous)
+		if better(narrow.score, narrow.defence, best) then
+			best = narrow
+		end
+	else
+		improve(best, parents, scoreEnd, 1, previous)
+	end
+	-- Compare both finished plans with the same live calculator. A class-start
+	-- plan may improve the current result, but must never lower its score.
+	if reference then
+		reconsider(best, reference, budget, parents, roots, evaluate)
 	end
 	return best.nodes, best.count
 end

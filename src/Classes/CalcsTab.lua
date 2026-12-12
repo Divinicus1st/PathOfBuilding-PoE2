@@ -611,24 +611,106 @@ function CalcsTabClass:GetBestPointBudget()
 	return math.min(self.nodePowerMaxDepth or remaining, remaining)
 end
 
+-- With All, allocating part of the winning tree shouldn't change which plans
+-- reach the shortlist. Reproduce the class-start search on a separate spec.
+-- Never change the live tree, even while the coroutine is suspended.
+function CalcsTabClass:BestFromClassStart(budget, calcFunc, score, checkpoint)
+	local spec = self.build.spec
+	local spent, remove = 0, { }
+	for id, node in pairs(spec.allocNodes) do
+		if node.type ~= "ClassStart" and not node.ascendancyName and not node.isFreeAllocate then
+			-- A weapon set, chosen variant or socketed jewel changes the starting conditions.
+			if node.allocMode ~= 0 or spec.hashOverrides[id] or spec.jewels[id] then
+				return
+			end
+			spent = spent + 1
+			remove[node] = true
+		end
+	end
+	if spent == 0 then
+		return
+	end
+
+	-- The reference search scores a full tree and its individual passives.
+	-- Reserve the rest of the progress range for the current-tree search.
+	local share = (budget + spent) / (budget + spent + 0.8 * budget)
+	local fresh = new("PassiveSpec")
+	fresh.build = self.build
+	fresh:Init(spec.treeVersion)
+	checkpoint(0)
+	fresh:SelectClass(spec.curClassId)
+	local base = calcFunc({ removeNodes = remove })
+	local function evaluate(nodes)
+		local add = { }
+		for node in pairs(nodes) do
+			add[spec.nodes[node.id]] = true
+		end
+		return score(calcFunc({ removeNodes = remove, addNodes = add }), base)
+	end
+	local cache, candidates = { }, { }
+	local granted = self.mainEnv.grantedPassives
+	for id, node in pairs(fresh.nodes) do
+		if node.path and #node.path > 0 and not node.ascendancyName and not node.isFreeAllocate
+			and not granted[id] and node.modKey ~= "" then
+			t_insert(candidates, node)
+		end
+	end
+	for i, node in ipairs(candidates) do
+		local key = powerCacheKey(self.mainEnv, node)
+		if not cache[key] then
+			local stat, defence = evaluate({ [node] = true })
+			cache[key] = { singleStat = stat, singleDefence = defence }
+		end
+		node.power = cache[key]
+		checkpoint(share * 0.20 * i / #candidates)
+	end
+	local plan = findBestPassives(fresh, granted, budget + spent, evaluate, function(progress)
+		checkpoint(share * (0.20 + 0.80 * progress))
+	end)
+	-- A different branch is already committed. Let the normal search respect it.
+	for node in pairs(remove) do
+		if not plan[fresh.nodes[node.id]] then
+			return nil, share
+		end
+	end
+	local remaining = { }
+	for node in pairs(plan) do
+		local live = spec.nodes[node.id]
+		if not live.alloc then
+			remaining[live] = true
+		end
+	end
+	return remaining, share
+end
+
 function CalcsTabClass:BuildBestPassives(best)
 	local calcFunc, calcBase = self:GetPowerCalculator()
-	local function evaluate(nodes)
-		local output = calcFunc({ addNodes = nodes })
+	local function score(output, base)
 		if self.powerStat and self.powerStat.stat then
-			return self:CalculatePowerStat(self.powerStat, output, calcBase), 0
+			return self:CalculatePowerStat(self.powerStat, output, base), 0
 		end
-		return self:CalculateCombinedOffDefStat(output, calcBase)
+		return self:CalculateCombinedOffDefStat(output, base)
+	end
+	local function evaluate(nodes)
+		return score(calcFunc({ addNodes = nodes }), calcBase)
 	end
 	local start = GetTime()
 	local function checkpoint(progress)
 		if GetTime() - start >= powerBuilderFrameBudget then
-			best.progress = m_floor(progress * 100)
+			best.progress = math.min(99, m_floor(progress * 100))
 			coroutine.yield()
 			start = GetTime()
 		end
 	end
-	best.nodes, best.count = findBestPassives(self.build.spec, self.mainEnv.grantedPassives, self:GetBestPointBudget(), evaluate, checkpoint, best.previous)
+	local budget = self:GetBestPointBudget()
+	local reference, share
+	if not self.nodePowerMaxDepth and budget > 0 then
+		reference, share = self:BestFromClassStart(budget, calcFunc, score, checkpoint)
+	end
+	local function report(progress)
+		checkpoint(share and share + (1 - share) * progress or progress)
+	end
+	best.nodes, best.count = findBestPassives(self.build.spec, self.mainEnv.grantedPassives, budget, evaluate, report, best.previous, reference)
 	best.previous = nil
 	best.builder = nil
 end

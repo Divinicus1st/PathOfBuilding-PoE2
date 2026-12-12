@@ -30,8 +30,8 @@ describe("Show Best", function()
 		return score, defence
 	end
 
-	local function solve(points, evaluate, granted, previous)
-		return findBestPassives(spec, granted or { }, points, evaluate or sum, function() end, previous)
+	local function solve(points, evaluate, granted, previous, reference)
+		return findBestPassives(spec, granted or { }, points, evaluate or sum, function() end, previous, reference)
 	end
 
 	it("pays for three shared travel nodes once and takes both notables", function()
@@ -72,6 +72,35 @@ describe("Show Best", function()
 		end)
 		assert.is_true(nodes[b] and nodes[c])
 		assert.is_nil(nodes[a])
+	end)
+
+	it("keeps the better finished score when a wider shortlist changes the starting pair", function()
+		local picks = { }
+		for value = 10, 3, -1 do
+			picks[value] = add(root, value)
+		end
+		local partner = add(root, -1)
+		local function score(set)
+			if set[picks[10]] and set[partner] then
+				return 33, 0
+			elseif set[picks[6]] and set[picks[5]] then
+				return 23, 0
+			end
+			return sum(set)
+		end
+		-- The 23-point pair wins the wider shortlist. The 19-point pair
+		-- can reach 33 by replacing one node, while the 23-point pair cannot.
+		local nodes = solve(2, score)
+		assert.are.equal(33, (score(nodes)))
+	end)
+
+	it("accepts a class-start alternative only if it preserves the live objective", function()
+		local damage, defence = add(root, 10), add(root, 9, 1000)
+		local nodes = solve(1, nil, nil, nil, { [defence] = true })
+		assert.is_true(nodes[damage])
+		defence.power.singleStat = 10
+		nodes = solve(1, nil, nil, nil, { [damage] = true })
+		assert.is_true(nodes[defence])
 	end)
 
 	it("rescores the previous recommendation after a green node is allocated", function()
@@ -240,6 +269,34 @@ describe("Show Best", function()
 		assert.are.equal(12, tab:GetBestPointBudget())
 		tab.build.remainingPassivePoints = 3
 		assert.are.equal(3, tab:GetBestPointBudget())
+	end)
+
+	it("reconstructs the class-start plan without a previous preview and keeps the live tree intact", function()
+		newBuild()
+		local active, calcs = build.spec, build.calcsTab
+		local starter = active.nodes[56651]
+		local nextNode = active.nodes[35234]
+		local otherStart = active.nodes[13828]
+		active:AllocNode(starter)
+		local originalPath = nextNode.path
+		local function calculate(override)
+			assert.is_true(override.removeNodes[starter])
+			local nodes = override.addNodes or { }
+			return (nodes[starter] and 10 or 0) + (nodes[nextNode] and 5 or 0)
+		end
+		local function score(output, base)
+			return output - base, 0
+		end
+		local nodes = calcs:BestFromClassStart(1, calculate, score, function() end)
+		assert.is_true(nodes[nextNode])
+		assert.is_nil(nodes[starter])
+		assert.are.equal(originalPath, nextNode.path)
+		assert.are.equal(1, active:CountAllocNodes())
+		active:AllocNode(otherStart)
+		local incompatible = calcs:BestFromClassStart(1, calculate, score, function() end)
+		assert.is_nil(incompatible)
+		assert.are.equal(2, active:CountAllocNodes())
+		assert.is_true(otherStart.alloc)
 	end)
 
 	it("allocates only the green route and undoes the entire selection in one step", function()
