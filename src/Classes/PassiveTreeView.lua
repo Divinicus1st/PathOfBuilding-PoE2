@@ -1018,7 +1018,7 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 			if not isAlloc and node.type ~= "ClassStart" and node.type ~= "AscendClassStart" then
 				if self.heatMapStat and self.heatMapStat.stat then
 					-- Calculate color based on a single stat
-					local stat = m_max(node.power.singleStat or 0, 0)
+					local stat = m_max(node.power.heatMapStat or 0, 0)
 					local statCol = (stat / build.calcsTab.powerMax.singleStat * 1.5) ^ 0.5
 					if main.nodePowerTheme == "RED/BLUE" then
 						SetDrawColor(statCol, 0, 0)

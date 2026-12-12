@@ -566,6 +566,14 @@ local function powerCacheKey(env, node)
 	return key
 end
 
+local function pathNodeSet(path)
+	local nodes = { }
+	for _, node in ipairs(path) do
+		nodes[node] = true
+	end
+	return nodes
+end
+
 -- Estimate the offensive and defensive power of all unallocated nodes
 function CalcsTabClass:PowerBuilder()
 	-- local timer_start = GetTime()
@@ -583,16 +591,21 @@ function CalcsTabClass:PowerBuilder()
 		calcFunc = function(override) return miscCalcFunc(override, useFullDPS, nil, skipEHP) end
 	end
 	local cache = { }
-	-- Whole path calculations are only shown in the power report list, so they are deferred to PathPowerBuilder
+	local function calcSingleNode(node)
+		local key = powerCacheKey(self.mainEnv, node)
+		if not cache[key] then
+			cache[key] = calcFunc({ addNodes = { [node] = true } })
+		end
+		return cache[key]
+	end
+	-- Defer paths that are only needed by the report to PathPowerBuilder.
 	local pathQueue = { }
 	local distanceMap = { }
 	local distanceList = { }
 	local newPowerMax = {
 		singleStat = 0,
 		offence = 0,
-		offencePerPoint = 0,
 		defence = 0,
-		defencePerPoint = 0
 	}
 	if not self.powerMax then
 		self.powerMax = newPowerMax
@@ -607,7 +620,12 @@ function CalcsTabClass:PowerBuilder()
 
 	for nodeId, node in pairs(self.build.spec.nodes) do
 		wipeTable(node.power)
-		if node.modKey ~= "" and not self.mainEnv.grantedPassives[nodeId] then
+		local eligible = node.modKey ~= ""
+		if self.nodePowerPerPoint and not node.alloc then
+			-- Even a blank travel node can have a useful path. Unreachable nodes have no point cost.
+			eligible = node.path and #node.path > 0
+		end
+		if eligible and not self.mainEnv.grantedPassives[nodeId] then
 			local hiddenByLockedAscendancyNode = false
 			if node.unlockConstraint then
 				for _, unlockNodeId in ipairs(node.unlockConstraint.nodes) do
@@ -651,40 +669,37 @@ function CalcsTabClass:PowerBuilder()
 		if self.nodePowerMaxDepth and self.nodePowerMaxDepth < distance then
 			break
 		end
-		for nodeId, node in pairs(nodes) do
-			if not node.alloc and node.modKey ~= "" and not self.mainEnv.grantedPassives[nodeId] then
-				local key = powerCacheKey(self.mainEnv, node)
-				if not cache[key] then
-					cache[key] = calcFunc({ addNodes = { [node] = true } }, useFullDPS)
-				end
-				local output = cache[key]
+		for _, node in pairs(nodes) do
+			if not node.alloc then
+				-- Use the same allocation as the tooltip. Identical passives can have different paths.
+				local path = self.nodePowerPerPoint and distance > 1 and node.path
+				local points = path and #path or 1
+				local output = path and calcFunc({ addNodes = pathNodeSet(path) }) or calcSingleNode(node)
 				if self.powerStat and self.powerStat.stat and not self.powerStat.ignoreForNodes then
-					node.power.singleStat = self:CalculatePowerStat(self.powerStat, output, calcBase)
+					local stat = self:CalculatePowerStat(self.powerStat, output, calcBase)
+					node.power.heatMapStat = stat / points
+					-- The report shows the standalone value and the whole path in separate columns.
+					node.power.singleStat = path and self:CalculatePowerStat(self.powerStat, calcSingleNode(node), calcBase) or stat
 					if node.path and not node.ascendancyName then
-						newPowerMax.singleStat = m_max(newPowerMax.singleStat, node.power.singleStat)
-						if distance <= 1 then
-							node.power.pathPower = node.power.singleStat
+						newPowerMax.singleStat = m_max(newPowerMax.singleStat, node.power.heatMapStat)
+						if path or distance <= 1 then
+							node.power.pathPower = stat
 						elseif node.power.singleStat > 0 and self.build.treeTab:IsPowerReportNode(node) then
 							-- The unallocated report only includes nodes with a positive standalone score.
-							local pathNodes = { }
-							for _, pathNode in pairs(node.path) do
-								pathNodes[pathNode] = true
-							end
 							node.power.pathPowerPending = true
-							t_insert(pathQueue, { node = node, override = { addNodes = pathNodes } })
+							t_insert(pathQueue, { node = node, override = { addNodes = pathNodeSet(node.path) } })
 						end
 					end
 				elseif not self.powerStat or not self.powerStat.ignoreForNodes then
-					node.power.offence, node.power.defence = self:CalculateCombinedOffDefStat(output, calcBase)
+					local offence, defence = self:CalculateCombinedOffDefStat(output, calcBase)
+					node.power.offence, node.power.defence = offence / points, defence / points
 					node.power.singleStat = node.power.offence
 					if node.path and not node.ascendancyName then
 						newPowerMax.offence = m_max(newPowerMax.offence, node.power.offence)
 						newPowerMax.defence = m_max(newPowerMax.defence, node.power.defence)
-						newPowerMax.offencePerPoint = m_max(newPowerMax.offencePerPoint, node.power.offence / distance)
-						newPowerMax.defencePerPoint = m_max(newPowerMax.defencePerPoint, node.power.defence / distance)
 					end
 				end
-			elseif node.alloc and node.modKey ~= "" and not self.mainEnv.grantedPassives[nodeId] then
+			else
 				local key = powerCacheKey(self.mainEnv, node).."_remove"
 				if not cache[key] then
 					cache[key] = calcFunc({ removeNodes = { [node] = true } }, useFullDPS)
@@ -695,12 +710,8 @@ function CalcsTabClass:PowerBuilder()
 					if node.depends and self.build.treeTab:IsPowerReportNode(node) then
 						node.power.pathPower = node.power.singleStat
 						if #node.depends > 1 then
-							local pathNodes = { }
-							for _, pathNode in pairs(node.depends) do
-								pathNodes[pathNode] = true
-							end
 							node.power.pathPowerPending = true
-							t_insert(pathQueue, { node = node, override = { removeNodes = pathNodes } })
+							t_insert(pathQueue, { node = node, override = { removeNodes = pathNodeSet(node.depends) } })
 						end
 					end
 				end

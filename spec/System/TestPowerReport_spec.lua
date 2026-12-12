@@ -91,6 +91,47 @@ describe("PowerBuilder", function()
 		assert.are.equal(30, visible.power.pathPower)
 		assert.are.equal(0, allocated.power.singleStat)
 		assert.are.equal(-10, allocated.power.pathPower)
+
+		-- A node with no standalone gain can still benefit from its path.
+		calcsTab.nodePowerPerPoint = true
+		runBuilder(calcsTab.PowerBuilder)
+		assert.are.equal(15, hidden.power.heatMapStat)
+		assert.are.equal(10, adjacent.power.heatMapStat)
+		assert.are.equal(15, calcsTab.powerMax.singleStat)
+		assert.are.equal(10, visible.power.singleStat)
+		assert.are.equal(30, visible.power.pathPower)
+		assert.is_nil(visible.power.pathPowerPending)
+	end)
+
+	it("colours identical passives by the offence and defence of their own paths per point", function()
+		newBuild()
+		local damage, life = { }, { }
+		local left = { type = "Normal", modKey = "same", pathDist = 2, power = { } }
+		local right = { type = "Normal", modKey = "same", pathDist = 2, power = { } }
+		left.path = { left, damage }
+		right.path = { right, life }
+		local base = {
+			CombinedDPS = 100, Life = 3000, LifeUnreserved = 3000, Armour = 0, Evasion = 0,
+			EnergyShield = 0, LifeRegenRecovery = 0, EnergyShieldRegenRecovery = 0,
+		}
+		local tab = setmetatable({
+			nodePowerPerPoint = true,
+			mainEnv = { grantedPassives = { }, radiusJewelList = { } },
+			build = { spec = { nodes = { left, right }, tree = { clusterNodeMap = { } } } },
+			miscCalculator = { function(override)
+				local output = copyTable(base)
+				output.CombinedDPS = override.addNodes[damage] and 140 or 110
+				output.LifeUnreserved = override.addNodes[life] and 3300 or 3000
+				return output
+			end, base },
+		}, common.classes.CalcsTab)
+		tab:PowerBuilder()
+		assert.are.equal(0.20, left.power.offence)
+		assert.are.equal(0, left.power.defence)
+		assert.are.equal(0.05, right.power.offence)
+		assert.are.equal(0.05, right.power.defence)
+		assert.are.equal(0.20, tab.powerMax.offence)
+		assert.are.equal(0.05, tab.powerMax.defence)
 	end)
 
 	it("marks power stats that only the EHP pass sets as requiresEHP", function()
