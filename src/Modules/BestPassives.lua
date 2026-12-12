@@ -316,8 +316,8 @@ local function planLimit(budget)
 	return math.max(4, math.min(24, math.floor(480 / budget)))
 end
 
-local function makePlans(spec, children, budget, checkpoint, powers)
-	local limit = planLimit(budget)
+local function makePlans(spec, children, budget, checkpoint, powers, width)
+	local limit = width or planLimit(budget)
 	local processed = 0
 	-- Tree knapsack. Choose how many points to spend in each child branch.
 	-- The parent has already been paid for once, no matter how many children win.
@@ -342,7 +342,9 @@ local function makePlans(spec, children, budget, checkpoint, powers)
 						end
 					end
 				end
-				checkpoint(processed)
+				if not width or used == cost then
+					checkpoint(processed)
+				end
 			end
 			processed = processed + 1
 		end
@@ -400,62 +402,175 @@ local function refund(best, points, roots, evaluate, report)
 	return kept[points]
 end
 
--- Rebuild short paths from the retained nodes. Score each path on this
--- nearly finished build, so changes in the value of damage, speed, etc.
--- feed into the same branch planner as the original search.
+-- Estimate how much each selected branch contributes to the finished tree.
+-- Cutting a subtree leaves a connected proposal. Subtract the children's
+-- contributions so the planner doesn't count them twice.
+local function retainedPlans(best, spec, roots, evaluate, report)
+	if best.count == 0 then
+		return { [0] = best }
+	end
+	local parents, children, powers = { }, { }, { }
+	connected(best.nodes, best.count, roots, parents)
+	local ordered = sortedNodes(best.nodes)
+	for _, node in ipairs(ordered) do
+		local parent = parents[node] or spec
+		children[parent] = children[parent] or { }
+		table.insert(children[parent], node)
+		powers[node] = { singleStat = 0, singleDefence = 0 }
+	end
+	local function cut(nodes, node)
+		nodes[node] = nil
+		for _, child in ipairs(children[node] or { }) do
+			cut(nodes, child)
+		end
+	end
+	for i, node in ipairs(ordered) do
+		local nodes = copyTable(best.nodes, true)
+		cut(nodes, node)
+		local score, defence = evaluate(nodes)
+		local loss, lostDefence = best.score - score, best.defence - defence
+		local power, parent = powers[node], powers[parents[node]]
+		power.singleStat = power.singleStat + loss
+		power.singleDefence = power.singleDefence + lostDefence
+		if parent then
+			parent.singleStat = parent.singleStat - loss
+			parent.singleDefence = parent.singleDefence - lostDefence
+		end
+		report(0.25 * i / best.count)
+	end
+	local plans = makePlans(spec, children, best.count, function() report(0.25) end, powers)
+	local retained = { [0] = { nodes = { }, score = 0, defence = 0 }, [best.count] = best }
+	for count = 1, best.count - 1 do
+		for i, plan in ipairs(plans[count]) do
+			local nodes = { }
+			collect(plan, nodes)
+			local score, defence = evaluate(nodes)
+			if not retained[count] or better(score, defence, retained[count]) then
+				retained[count] = { nodes = nodes, score = score, defence = defence }
+			end
+			report(0.25 + 0.75 * ((count - 1 + i / #plans[count]) / (best.count - 1)))
+		end
+	end
+	return retained
+end
+
+-- Start at the retained nodes and search only outside the original proposal.
+-- Otherwise re-buying the refunded nodes can crowd genuine alternatives out
+-- of the shortlist, especially when comparing one branch with two others.
+local function alternatives(spec, base, original, eligible, roots, points, checkpoint)
+	local queue, parents, depth = { }, { }, { [spec] = 0 }
+	local children = { [spec] = { } }
+	local function visit(parent, node)
+		if eligible[node] and not original[node] and not parents[node] then
+			parents[node] = parent
+			depth[node] = depth[parent] + 1
+			table.insert(queue, node)
+			children[parent] = children[parent] or { }
+			table.insert(children[parent], node)
+		end
+	end
+	for _, node in ipairs(adjacent(base, eligible, roots)) do
+		visit(spec, node)
+	end
+	for i, node in ipairs(queue) do
+		if i % 128 == 0 then
+			checkpoint()
+		end
+		if depth[node] < points and not isRemote(node) then
+			for _, other in ipairs(node.linked) do
+				visit(node, other)
+			end
+		end
+	end
+	return queue, parents, children
+end
+
+-- The initial local search can take back some of its refunded passives.
+-- The wider search excludes the entire original proposal from additions so
+-- repurchasing it cannot crowd out a genuinely different branch.
+local function tryBranches(spec, base, original, eligible, roots, points, powers, consider, report)
+	local queue, parents, children = alternatives(spec, base.nodes, original, eligible, roots, points, function() report(0) end)
+	local localSearch = original == base.nodes
+	for i, node in ipairs(queue) do
+		if not powers[node] then
+			local nodes = copyTable(base.nodes, true)
+			local before, defence, cost = base.score, base.defence, 1
+			nodes[node] = true
+			local parent = parents[node]
+			while parent ~= spec do
+				nodes[parent] = true
+				before = before + powers[parent].singleStat
+				defence = defence + powers[parent].singleDefence
+				cost = cost + 1
+				parent = parents[parent]
+			end
+			local score, totalDefence = consider(nodes, cost, true)
+			powers[node] = { singleStat = score - before, singleDefence = totalDefence - defence }
+			report(0.7 * (i / #queue))
+		end
+	end
+	if #queue >= points or localSearch then
+		-- Spend more of the shortlist on small exchanges. Every affordable
+		-- size gets at least one plan, even when replacing an entire tree.
+		local width = math.max(1, math.min(planLimit(points), math.floor(96 / points)))
+		local plans = makePlans(spec, children, points, function(done)
+			report(0.7 + 0.2 * (done / #queue))
+		end, powers, width)
+		local first = localSearch and 1 or points
+		for cost = first, #plans do
+			for i, plan in ipairs(plans[cost]) do
+				local nodes = copyTable(base.nodes, true)
+				collect(plan, nodes)
+				consider(nodes, cost)
+				report(0.9 + 0.1 * ((cost - first + i / #plans[cost]) / (#plans - first + 1)))
+			end
+		end
+	end
+end
+
+-- Keep the previous short-range result as a starting candidate. The cost
+-- of this first pass has no bearing on the range of subsequent exchanges.
 local function refill(best, spec, eligible, roots, points, evaluate, report)
 	local base = refund(best, points, roots, evaluate, function(p) report(0.15 * p) end)
 	if not base then
 		return
 	end
-	local starts = adjacent(base.nodes, eligible, roots)
-	local children = { [spec] = starts }
-	local queue, paths, powers = { }, { }, { }
-	for _, node in ipairs(starts) do
-		table.insert(queue, node)
-		paths[node] = { node }
-	end
-	for _, node in ipairs(queue) do
-		if #paths[node] < points and not isRemote(node) then
-			for _, other in ipairs(node.linked) do
-				if eligible[other] and not base.nodes[other] and not paths[other] then
-					paths[other] = { other, unpack(paths[node]) }
-					table.insert(queue, other)
-					children[node] = children[node] or { }
-					table.insert(children[node], other)
-				end
-			end
+	local retained, changed = best.count - points, false
+	local function consider(nodes, cost, estimate)
+		local score, defence = evaluate(nodes)
+		if not estimate and better(score, defence, best) then
+			best.nodes, best.count = nodes, retained + cost
+			best.score, best.defence = score, defence
+			changed = true
 		end
+		return score, defence
 	end
-	for i, node in ipairs(queue) do
-		local path = paths[node]
-		local trial = copyTable(base.nodes, true)
-		for _, other in ipairs(path) do
-			trial[other] = true
-		end
-		local score, defence = evaluate(trial)
-		local before = powers[path[2]] or base
-		powers[node] = { score = score, defence = defence,
-			singleStat = score - before.score, singleDefence = defence - before.defence }
-		report(0.15 + 0.75 * (i / #queue))
-	end
-	local plans = makePlans(spec, children, points, function() report(0.9) end, powers)
-	local retained = best.count - points
-	local changed = false
-	for cost, list in ipairs(plans) do
-		for i, plan in ipairs(list) do
-			local nodes = copyTable(base.nodes, true)
-			collect(plan, nodes)
-			local score, defence = evaluate(nodes)
-			if better(score, defence, best) then
-				best.nodes, best.count = nodes, retained + cost
-				best.score, best.defence = score, defence
-				changed = true
-			end
-			report(0.9 + 0.1 * ((cost - 1 + i / #list) / #plans))
-		end
-	end
+	tryBranches(spec, base, base.nodes, eligible, roots, points, { }, consider, function(p) report(0.15 + 0.85 * p) end)
 	return changed
+end
+
+-- Compare exchanges of every size against the same starting proposal. Use
+-- a path's first accessible build to estimate its value, then always score
+-- the actual combination before accepting a change.
+local function exchange(best, spec, budget, eligible, roots, evaluate, report)
+	local retained = retainedPlans(best, spec, roots, evaluate, function(p) report(0.15 * p) end)
+	local powers, winner = { }, best
+	for points = 1, budget do
+		local count = math.min(best.count, budget - points)
+		local function consider(nodes, cost)
+			local score, defence = evaluate(nodes)
+			if better(score, defence, winner) then
+				winner = { nodes = nodes, count = count + cost, score = score, defence = defence }
+			end
+			return score, defence
+		end
+		local function step(fraction)
+			report(0.15 + 0.85 * math.sqrt((points - 1 + fraction) / budget))
+		end
+		tryBranches(spec, retained[count], best.nodes, eligible, roots, points, powers, consider, step)
+		step(1)
+	end
+	return winner
 end
 
 return function(spec, granted, budget, evaluate, checkpoint, previous, reference)
@@ -465,11 +580,12 @@ return function(spec, granted, budget, evaluate, checkpoint, previous, reference
 	local children, parents, total = getBranches(spec, granted, budget)
 	local shortlist = budget <= 15 and 12 or 4
 	local limit = planLimit(budget)
-	local refillPoints = 4
 	-- Large budgets spend most of their time evaluating neighbours during
 	-- refinement. Small ones spend more time scoring the initial shortlist.
 	local planEnd = math.min(0.10, budget / 1000)
-	local refineEnd = budget > refillPoints and 0.75 or 1
+	local localPoints = 4
+	local searchEnd = budget > 1 and (reference and 0.85 or 0.33) or 1
+	local refineEnd = budget > localPoints and 0.75 * searchEnd or searchEnd
 	local scoreEnd = planEnd + (refineEnd * 0.93 - planEnd) * limit / (limit + budget / 4)
 
 	-- Standalone scores are only estimates. Score the actual combinations with
@@ -535,15 +651,30 @@ return function(spec, granted, budget, evaluate, checkpoint, previous, reference
 	else
 		improve(best, parents, scoreEnd, refineEnd, previous)
 	end
-	if best.count > refillPoints and refill(best, spec, parents, roots, refillPoints, evaluate, function(progress)
-		checkpoint(refineEnd + (0.96 - refineEnd) * progress)
+	if best.count > localPoints and refill(best, spec, parents, roots, localPoints, evaluate, function(progress)
+		checkpoint(refineEnd + (0.96 * searchEnd - refineEnd) * progress)
 	end) then
-		refine(best, budget, parents, roots, evaluate, checkpoint, 0.96, 1)
+		refine(best, budget, parents, roots, evaluate, checkpoint, 0.96 * searchEnd, searchEnd)
 	end
-	-- Compare both finished plans with the same live calculator. A class-start
-	-- plan may improve the current result, but must never lower its score.
-	if reference then
-		reconsider(best, reference, budget, parents, roots, evaluate)
+	-- A compatible class-start plan has already had the full search.
+	if reference and reconsider(best, reference, budget, parents, roots, evaluate) then
+		return best.nodes, best.count
+	end
+	-- An exchange can unlock new routes or change the value of other stats.
+	-- Search again after a gain, retaining the best completed proposal.
+	local progress = searchEnd
+	while budget > 1 and total > best.count do
+		local finish = progress + (1 - progress) / 3
+		local split = progress + 0.90 * (finish - progress)
+		local winner = exchange(best, spec, budget, parents, roots, evaluate, function(p)
+			checkpoint(progress + (split - progress) * p)
+		end)
+		if winner == best then
+			break
+		end
+		refine(winner, budget, parents, roots, evaluate, checkpoint, split, finish)
+		best = winner
+		progress = finish
 	end
 	return best.nodes, best.count
 end

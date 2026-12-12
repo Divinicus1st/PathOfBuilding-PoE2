@@ -126,6 +126,63 @@ describe("Show Best", function()
 		assert.is_true(solve(5, score)[tip])
 	end)
 
+	it("rechecks replacements of every size, including a 50-point branch", function()
+		local trunk = add(root, 100)
+		local current, alternative = trunk, trunk
+		local tips = { }
+		for i = 1, 50 do
+			current = add(current, 5)
+			alternative = add(alternative, 1)
+			tips[i] = alternative
+		end
+		-- High estimates keep the alternative out of the initial shortlist.
+		-- The interaction is only visible after the entire path is taken.
+		for i = 1, 25 do
+			add(trunk, 4)
+		end
+		for size = 1, 50 do
+			local function score(nodes)
+				local value = sum(nodes)
+				if nodes[tips[size]] then
+					value = value + 4 * size + 1
+				end
+				return value, 0
+			end
+			local nodes, count = solve(51, score)
+			assert.are.equal(51, count)
+			assert.are.equal(351, (score(nodes)))
+			assert.is_true(nodes[tips[size]])
+			assert.is_nil(nodes[current])
+		end
+	end)
+
+	it("exchanges one 12-point branch for two that only win together", function()
+		local trunk = add(root, 100)
+		local function branch(count, score)
+			local tip = trunk
+			for i = 1, count do
+				tip = add(tip, score)
+			end
+			return tip
+		end
+		local current = branch(12, 5)
+		local left, right = branch(5, 1), branch(7, 1)
+		for i = 1, 25 do
+			add(trunk, 4)
+		end
+		local function score(nodes)
+			-- Each path alone loses two compared to the same number of
+			-- points on the original branch. Taking both gains six.
+			return sum(nodes) + (nodes[left] and 18 or 0) + (nodes[right] and 26 or 0)
+				+ (nodes[left] and nodes[right] and 10 or 0), 0
+		end
+		local nodes, count = solve(13, score)
+		assert.are.equal(13, count)
+		assert.are.equal(166, (score(nodes)))
+		assert.is_true(nodes[left] and nodes[right])
+		assert.is_nil(nodes[current])
+	end)
+
 	it("keeps the better finished score when a wider shortlist changes the starting pair", function()
 		local picks = { }
 		for value = 10, 3, -1 do
