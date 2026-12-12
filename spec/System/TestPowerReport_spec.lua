@@ -92,10 +92,10 @@ describe("PowerBuilder", function()
 		assert.are.equal(0, allocated.power.singleStat)
 		assert.are.equal(-10, allocated.power.pathPower)
 
-		-- A node with no standalone gain can still benefit from its path.
+		-- A useful path must not colour a node with no gain of its own.
 		calcsTab.nodePowerPerPoint = true
 		runBuilder(calcsTab.PowerBuilder)
-		assert.are.equal(15, hidden.power.heatMapStat)
+		assert.are.equal(0, hidden.power.heatMapStat)
 		assert.are.equal(10, adjacent.power.heatMapStat)
 		assert.are.equal(15, calcsTab.powerMax.singleStat)
 		assert.are.equal(10, visible.power.singleStat)
@@ -103,13 +103,17 @@ describe("PowerBuilder", function()
 		assert.is_nil(visible.power.pathPowerPending)
 	end)
 
-	it("colours identical passives by the offence and defence of their own paths per point", function()
+	it("colours each stat by the path per point only when the passive itself improves that stat", function()
 		newBuild()
 		local damage, life = { }, { }
 		local left = { type = "Normal", modKey = "same", pathDist = 2, power = { } }
 		local right = { type = "Normal", modKey = "same", pathDist = 2, power = { } }
+		local defensive = { type = "Normal", modKey = "defensive", pathDist = 2, power = { } }
+		local neutral = { type = "Normal", modKey = "ailment", pathDist = 3, power = { } }
 		left.path = { left, damage }
 		right.path = { right, life }
+		defensive.path = { defensive, damage }
+		neutral.path = { neutral, damage, life }
 		local base = {
 			CombinedDPS = 100, Life = 3000, LifeUnreserved = 3000, Armour = 0, Evasion = 0,
 			EnergyShield = 0, LifeRegenRecovery = 0, EnergyShieldRegenRecovery = 0,
@@ -117,11 +121,12 @@ describe("PowerBuilder", function()
 		local tab = setmetatable({
 			nodePowerPerPoint = true,
 			mainEnv = { grantedPassives = { }, radiusJewelList = { } },
-			build = { spec = { nodes = { left, right }, tree = { clusterNodeMap = { } } } },
+			build = { spec = { nodes = { left, right, defensive, neutral }, tree = { clusterNodeMap = { } } } },
 			miscCalculator = { function(override)
+				local nodes = override.addNodes
 				local output = copyTable(base)
-				output.CombinedDPS = override.addNodes[damage] and 140 or 110
-				output.LifeUnreserved = override.addNodes[life] and 3300 or 3000
+				output.CombinedDPS = 100 + ((nodes[left] or nodes[right]) and 10 or 0) + (nodes[damage] and 30 or 0)
+				output.LifeUnreserved = 3000 + (nodes[defensive] and 300 or 0) + (nodes[life] and 600 or 0)
 				return output
 			end, base },
 		}, common.classes.CalcsTab)
@@ -129,7 +134,11 @@ describe("PowerBuilder", function()
 		assert.are.equal(0.20, left.power.offence)
 		assert.are.equal(0, left.power.defence)
 		assert.are.equal(0.05, right.power.offence)
-		assert.are.equal(0.05, right.power.defence)
+		assert.are.equal(0, right.power.defence)
+		assert.are.equal(0, defensive.power.offence)
+		assert.are.equal(0.05, defensive.power.defence)
+		assert.are.equal(0, neutral.power.offence)
+		assert.are.equal(0, neutral.power.defence)
 		assert.are.equal(0.20, tab.powerMax.offence)
 		assert.are.equal(0.05, tab.powerMax.defence)
 	end)

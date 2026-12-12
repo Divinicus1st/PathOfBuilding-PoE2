@@ -591,13 +591,6 @@ function CalcsTabClass:PowerBuilder()
 		calcFunc = function(override) return miscCalcFunc(override, useFullDPS, nil, skipEHP) end
 	end
 	local cache = { }
-	local function calcSingleNode(node)
-		local key = powerCacheKey(self.mainEnv, node)
-		if not cache[key] then
-			cache[key] = calcFunc({ addNodes = { [node] = true } })
-		end
-		return cache[key]
-	end
 	-- Defer paths that are only needed by the report to PathPowerBuilder.
 	local pathQueue = { }
 	local distanceMap = { }
@@ -620,12 +613,8 @@ function CalcsTabClass:PowerBuilder()
 
 	for nodeId, node in pairs(self.build.spec.nodes) do
 		wipeTable(node.power)
-		local eligible = node.modKey ~= ""
-		if self.nodePowerPerPoint and not node.alloc then
-			-- Even a blank travel node can have a useful path. Unreachable nodes have no point cost.
-			eligible = node.path and #node.path > 0
-		end
-		if eligible and not self.mainEnv.grantedPassives[nodeId] then
+		local needsPath = self.nodePowerPerPoint and not node.alloc
+		if node.modKey ~= "" and not self.mainEnv.grantedPassives[nodeId] and (not needsPath or (node.path and #node.path > 0)) then
 			local hiddenByLockedAscendancyNode = false
 			if node.unlockConstraint then
 				for _, unlockNodeId in ipairs(node.unlockConstraint.nodes) do
@@ -671,20 +660,26 @@ function CalcsTabClass:PowerBuilder()
 		end
 		for _, node in pairs(nodes) do
 			if not node.alloc then
-				-- Use the same allocation as the tooltip. Identical passives can have different paths.
+				local key = powerCacheKey(self.mainEnv, node)
+				if not cache[key] then
+					cache[key] = calcFunc({ addNodes = { [node] = true } })
+				end
+				local output = cache[key]
+				-- The node itself determines which colours apply. The path determines their brightness.
 				local path = self.nodePowerPerPoint and distance > 1 and node.path
-				local points = path and #path or 1
-				local output = path and calcFunc({ addNodes = pathNodeSet(path) }) or calcSingleNode(node)
 				if self.powerStat and self.powerStat.stat and not self.powerStat.ignoreForNodes then
-					local stat = self:CalculatePowerStat(self.powerStat, output, calcBase)
-					node.power.heatMapStat = stat / points
-					-- The report shows the standalone value and the whole path in separate columns.
-					node.power.singleStat = path and self:CalculatePowerStat(self.powerStat, calcSingleNode(node), calcBase) or stat
+					node.power.singleStat = self:CalculatePowerStat(self.powerStat, output, calcBase)
+					node.power.heatMapStat = node.power.singleStat
+					if path and node.power.singleStat > 0 then
+						local pathOutput = calcFunc({ addNodes = pathNodeSet(path) })
+						node.power.pathPower = self:CalculatePowerStat(self.powerStat, pathOutput, calcBase)
+						node.power.heatMapStat = node.power.pathPower / #path
+					end
 					if node.path and not node.ascendancyName then
 						newPowerMax.singleStat = m_max(newPowerMax.singleStat, node.power.heatMapStat)
-						if path or distance <= 1 then
-							node.power.pathPower = stat
-						elseif node.power.singleStat > 0 and self.build.treeTab:IsPowerReportNode(node) then
+						if distance <= 1 then
+							node.power.pathPower = node.power.singleStat
+						elseif not path and node.power.singleStat > 0 and self.build.treeTab:IsPowerReportNode(node) then
 							-- The unallocated report only includes nodes with a positive standalone score.
 							node.power.pathPowerPending = true
 							t_insert(pathQueue, { node = node, override = { addNodes = pathNodeSet(node.path) } })
@@ -692,7 +687,13 @@ function CalcsTabClass:PowerBuilder()
 					end
 				elseif not self.powerStat or not self.powerStat.ignoreForNodes then
 					local offence, defence = self:CalculateCombinedOffDefStat(output, calcBase)
-					node.power.offence, node.power.defence = offence / points, defence / points
+					if path and (offence > 0 or defence > 0) then
+						local pathOutput = calcFunc({ addNodes = pathNodeSet(path) })
+						local pathOffence, pathDefence = self:CalculateCombinedOffDefStat(pathOutput, calcBase)
+						offence = offence > 0 and pathOffence / #path or 0
+						defence = defence > 0 and pathDefence / #path or 0
+					end
+					node.power.offence, node.power.defence = offence, defence
 					node.power.singleStat = node.power.offence
 					if node.path and not node.ascendancyName then
 						newPowerMax.offence = m_max(newPowerMax.offence, node.power.offence)
