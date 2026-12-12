@@ -154,7 +154,7 @@
 	<File name="Classes/PassiveSpec.lua" part="program" sha1="a34537f5cbb8e6584b4d18373f8ff23546fe21c3" />
 	<File name="Classes/PassiveSpecListControl.lua" part="program" sha1="968c0eb2151a61fd7554411a84cf567da59236e9" />
 	<File name="Classes/PassiveTree.lua" part="program" sha1="529b278fc8811f6f349da30e052719c2cf732539" />
-	<File name="Classes/PassiveTreeView.lua" part="program" sha1="25c5159a767be014a49f4c7d16937fe1e178b665" />
+	<File name="Classes/PassiveTreeView.lua" part="program" sha1="abf1fabcfc4e43a8a4a59c224a77c38159ba117b" />
 	<File name="Classes/PathControl.lua" part="program" sha1="5d21bbfdb4fbb7d1e2c6bf7a8acce30134c5c1e9" />
 	<File name="Classes/PoBArchivesProvider.lua" part="program" sha1="6770d78b6cdb0c46d328211b1ec1d3b767c5b6d7" />
 	<File name="Classes/PoEAPI.lua" part="program" sha1="d2c63d289d83300b67767ce34688616b2cf30821" />
