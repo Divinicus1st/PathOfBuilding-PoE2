@@ -30,8 +30,8 @@ describe("Show Best", function()
 		return score, defence
 	end
 
-	local function solve(points, evaluate, granted)
-		return findBestPassives(spec, granted or { }, points, evaluate or sum, function() end)
+	local function solve(points, evaluate, granted, previous)
+		return findBestPassives(spec, granted or { }, points, evaluate or sum, function() end, previous)
 	end
 
 	it("pays for three shared travel nodes once and takes both notables", function()
@@ -72,6 +72,66 @@ describe("Show Best", function()
 		end)
 		assert.is_true(nodes[b] and nodes[c])
 		assert.is_nil(nodes[a])
+	end)
+
+	it("rescores the previous recommendation after a green node is allocated", function()
+		local starter = add(root)
+		starter.alloc = true
+		local a, b = add(root, 1), add(root, 1)
+		local previous = { [starter] = true, [a] = true, [b] = true }
+		-- Many stronger standalone estimates crowd the best pair out of the shortlist.
+		for i = 1, 10 do
+			add(root, 3)
+		end
+		local nodes, count = solve(2, function(set)
+			assert.is_nil(set[starter])
+			if set[a] and set[b] then
+				return 50, 0
+			end
+			return sum(set)
+		end, nil, previous)
+		assert.are.equal(2, count)
+		assert.is_true(nodes[a] and nodes[b])
+		assert.is_nil(nodes[starter])
+		-- A new calculation can still replace the old pair when its bonus disappears.
+		assert.are.equal(6, (sum(solve(2, sum, nil, previous))))
+	end)
+
+	it("rejects a previous selection that lost its connection to the tree", function()
+		local entry = add(root)
+		local target = add(entry, 20)
+		local useful = add(root, 10)
+		local nodes = solve(2, function(set)
+			if set[target] then
+				assert.is_true(set[entry])
+			end
+			return sum(set)
+		end, nil, { [target] = true, [useful] = true })
+		assert.is_true(nodes[entry] and nodes[target])
+	end)
+
+	it("swaps two travel nodes for two damage nodes after a new link becomes available", function()
+		local start = add(root, 40)
+		local travel = add(start)
+		local junction = add(travel)
+		local upper = add(junction, 50)
+		local lower = add(start, 30)
+		local link = add(lower, -1)
+		local damage = add(upper, 8)
+		local other = add(damage, 10)
+		table.insert(link.linked, other)
+		table.insert(other.linked, link)
+		for i = 1, 30 do
+			add(root, 12)
+		end
+		local nodes, count = solve(6, function(set)
+			local score = sum(set)
+			return score + (set[upper] and set[link] and 26 or 0), 0
+		end)
+		assert.are.equal(6, count)
+		assert.is_true(nodes[upper] and nodes[link] and nodes[damage] and nodes[other])
+		assert.is_nil(nodes[travel])
+		assert.is_nil(nodes[junction])
 	end)
 
 	it("replaces a six-point route with a three-point link and spends the saved points", function()

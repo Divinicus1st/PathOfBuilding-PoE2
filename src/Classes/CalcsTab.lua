@@ -535,8 +535,9 @@ end
 function CalcsTabClass:BuildPower()
 	if self.powerBuildFlag then
 		self.powerBuildFlag = false
-		-- Discard both the old preview and any suspended search when its inputs change.
-		self.best = self.best and { }
+		-- Hide stale results and cancel the search. The last completed selection
+		-- can still compete after its cost, connectivity and score are checked again.
+		self.best = self.best and { previous = self.best.nodes or self.best.previous }
 		self.powerMax = nil
 		self.pathPowerQueue = nil
 		self.powerBuilder = coroutine.create(self.PowerBuilder)
@@ -627,7 +628,8 @@ function CalcsTabClass:BuildBestPassives(best)
 			start = GetTime()
 		end
 	end
-	best.nodes, best.count = findBestPassives(self.build.spec, self.mainEnv.grantedPassives, self:GetBestPointBudget(), evaluate, checkpoint)
+	best.nodes, best.count = findBestPassives(self.build.spec, self.mainEnv.grantedPassives, self:GetBestPointBudget(), evaluate, checkpoint, best.previous)
+	best.previous = nil
 	best.builder = nil
 end
 

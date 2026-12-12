@@ -165,7 +165,7 @@ end
 
 -- A junction in the shortest-path tree may be bypassed by other selected
 -- branches. Check reachability through the actual links before spending its point.
-local function connected(nodes, count, roots)
+local function connected(nodes, count, roots, parents)
 	local seen, queue = { }, { }
 	for _, node in ipairs(roots) do
 		if nodes[node] then
@@ -178,6 +178,9 @@ local function connected(nodes, count, roots)
 			for _, other in ipairs(node.linked) do
 				if nodes[other] and not seen[other] then
 					seen[other] = true
+					if parents then
+						parents[other] = node
+					end
 					table.insert(queue, other)
 				end
 			end
@@ -221,13 +224,13 @@ local function addBest(best, eligible, roots, removed, evaluate, checkpoint, pro
 	end
 end
 
-local function refine(best, budget, eligible, roots, evaluate, checkpoint)
+local function refine(best, budget, eligible, roots, evaluate, checkpoint, from, to)
 	local nodes = best.nodes
 	local swapLimit = 8
 	local swaps, round = 0, 0
 	local rounds = budget - best.count + swapLimit
 	local function progress()
-		return 0.80 + 0.19 * math.min(1, round / rounds)
+		return from + (to - from) * math.min(1, round / rounds)
 	end
 	while true do
 		while best.count < budget and addBest(best, eligible, roots, nil, evaluate, checkpoint, progress()) do
@@ -265,12 +268,36 @@ local function refine(best, budget, eligible, roots, evaluate, checkpoint)
 	end
 end
 
-return function(spec, granted, budget, evaluate, checkpoint)
+-- Taking some green nodes can change both the shortest paths and the initial
+-- power estimates. Keep the remaining plan if it still wins on the current build.
+local function reconsider(best, previous, budget, eligible, roots, evaluate)
+	local nodes, count = { }, 0
+	for node in pairs(previous) do
+		if not node.alloc then
+			if not eligible[node] then
+				return
+			end
+			nodes[node] = true
+			count = count + 1
+		end
+	end
+	if count > 0 and count <= budget and connected(nodes, count, roots) then
+		local score, defence = evaluate(nodes)
+		if better(score, defence, best) or (score == best.score and defence == best.defence and count == best.count) then
+			best.nodes, best.count = nodes, count
+			best.score, best.defence = score, defence
+			return true
+		end
+	end
+end
+
+return function(spec, granted, budget, evaluate, checkpoint, previous)
 	if budget <= 0 then
 		return { }, 0
 	end
 	local children, parents, total = getBranches(spec, granted, budget)
-	local limit = budget <= 15 and 12 or 4
+	-- Spread roughly the same number of full calculations over the point costs.
+	local limit = math.max(4, math.min(24, math.floor(480 / budget)))
 	local processed = 0
 
 	-- Tree knapsack. Choose how many points to spend in each child branch.
@@ -323,6 +350,20 @@ return function(spec, granted, budget, evaluate, checkpoint)
 			break
 		end
 	end
-	refine(best, budget, parents, children[spec], evaluate, checkpoint)
+	local roots = children[spec]
+	refine(best, budget, parents, roots, evaluate, checkpoint, 0.80, 0.92)
+	local changed = previous and reconsider(best, previous, budget, parents, roots, evaluate)
+	-- Swaps can open a better route between two branches. Rebuild the parent
+	-- links from the selected nodes before trying whole paths again.
+	connected(best.nodes, best.count, roots, parents)
+	for pass = 1, 4 do
+		if not reroute(best, spec, parents, evaluate, checkpoint, 0.92 + 0.01 * (pass - 1)) then
+			break
+		end
+		changed = true
+	end
+	if changed then
+		refine(best, budget, parents, roots, evaluate, checkpoint, 0.96, 0.99)
+	end
 	return best.nodes, best.count
 end
