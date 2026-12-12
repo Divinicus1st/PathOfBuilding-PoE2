@@ -74,6 +74,43 @@ describe("Show Best", function()
 		assert.is_nil(nodes[a])
 	end)
 
+	it("replaces a six-point route with a three-point link and spends the saved points", function()
+		local left = root
+		for i = 1, 7 do
+			left = add(left, 2)
+		end
+		left = add(left, 100)
+		local right = add(root, 0, 10)
+		local travel = right
+		for i = 1, 5 do
+			travel = add(travel)
+		end
+		local junction = add(travel, 100)
+		local link = add(add(add(junction), 8), 10)
+		-- This edge is not part of either default path from the class start.
+		table.insert(link.linked, left)
+		table.insert(left.linked, link)
+		local extra = add(add(add(root, 1), 1), 1)
+
+		local nodes, count = solve(15)
+		assert.is_true(nodes[left] and nodes[junction] and nodes[link])
+		assert.is_nil(nodes[right])
+		assert.is_true(nodes[extra])
+		assert.are.equal(15, count)
+		assert.are.equal(235, (sum(nodes)))
+	end)
+
+	it("never reconnects a branch to its own descendants", function()
+		local entry = add(root)
+		local junction = add(entry, 20)
+		local tip = add(add(junction, 10), 10)
+		table.insert(tip.linked, junction)
+		table.insert(junction.linked, tip)
+		local nodes, count = solve(4)
+		assert.is_true(nodes[entry] and nodes[junction] and nodes[tip])
+		assert.are.equal(4, count)
+	end)
+
 	it("ignores granted, unreachable and ascendancy nodes and never spends a zero budget", function()
 		local granted = add(root, 100)
 		add(root, 100).ascendancyName = "Other"

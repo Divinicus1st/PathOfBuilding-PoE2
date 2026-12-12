@@ -20,6 +20,10 @@ local function sortedNodes(set)
 	return list
 end
 
+local function isRemote(node)
+	return node.intuitiveLeapLikesAffecting and node.intuitiveLeapLikesAffecting[1] and #node.path > 1
+end
+
 -- Turn the spec's existing shortest paths into branches sharing a virtual root.
 -- Empty travel nodes belong here even though PowerBuilder skips their calculations.
 local function getBranches(spec, granted, budget)
@@ -32,8 +36,7 @@ local function getBranches(spec, granted, budget)
 			local leap = node.intuitiveLeapLikesAffecting and node.intuitiveLeapLikesAffecting[1]
 			local parent = leap and spec or path[2] or spec
 			-- A passive allocated remotely is not a new starting point.
-			local remoteParent = parent.intuitiveLeapLikesAffecting and parent.intuitiveLeapLikesAffecting[1] and #parent.path > 1
-			if not remoteParent and (leap or #path <= budget and (not node.pathRoot or (node.pathRoot.allocMode or 0) == 0)) then
+			if not isRemote(parent) and (leap or #path <= budget and (not node.pathRoot or (node.pathRoot.allocMode or 0) == 0)) then
 				children[parent] = children[parent] or { }
 				table.insert(children[parent], node)
 				parents[node] = parent
@@ -72,14 +75,103 @@ local function collect(plan, nodes)
 	end
 end
 
+-- Look for links from a branch to another part of the current proposal.
+-- A route back to a descendant would leave the whole branch disconnected.
+local function findLinks(start, limit, spec, nodes, parents, cut, visit)
+	local queue = { start }
+	local distance, previous = { [start] = 0 }, { }
+	for _, node in ipairs(queue) do
+		local anchor
+		if parents[node] == spec then
+			anchor = spec
+		else
+			for _, other in ipairs(node.linked) do
+				if parents[other] and not distance[other] and not isRemote(other) then
+					if nodes[other] then
+						local ancestor = other
+						while ancestor ~= spec and ancestor ~= start and not cut[ancestor] do
+							ancestor = parents[ancestor]
+						end
+						if ancestor == spec then
+							anchor = other
+						end
+					elseif distance[node] < limit then
+						distance[other] = distance[node] + 1
+						previous[other] = node
+						table.insert(queue, other)
+					end
+				end
+			end
+		end
+		if anchor then
+			visit(node, anchor, previous, distance[node])
+		end
+	end
+end
+
+-- A shortest route from the original build can be wasteful once a second
+-- branch is selected. Compare detours against the same starting allocation
+-- before committing the best one, so node ID order doesn't decide which side
+-- of a loop we keep.
+local function reroute(best, spec, parents, evaluate, checkpoint, progress)
+	local nodes, count = best.nodes, best.count
+	local uses = { }
+	for node in pairs(nodes) do
+		local parent = parents[node]
+		uses[parent] = (uses[parent] or 0) + 1
+	end
+	local replacement
+	for _, start in ipairs(sortedNodes(nodes)) do
+		-- Only remove the chain up to the nearest shared junction.
+		local cut, length = { }, 0
+		local parent = parents[start]
+		while parent ~= spec and uses[parent] == 1 do
+			cut[parent] = true
+			length = length + 1
+			parent = parents[parent]
+		end
+		if length > 0 then
+			findLinks(start, length, spec, nodes, parents, cut, function(node, anchor, previous, cost)
+				local trial, links = { }, { }
+				for old in pairs(nodes) do
+					if not cut[old] then
+						trial[old] = true
+					end
+				end
+				while node do
+					trial[node] = true
+					links[node] = anchor
+					anchor, node = node, previous[node]
+				end
+				local score, defence = evaluate(trial)
+				local size = count - length + cost
+				if better(score, defence, best) or (score == best.score and defence == best.defence and size < best.count) then
+					best.nodes, best.count = trial, size
+					best.score, best.defence = score, defence
+					replacement = links
+				end
+				checkpoint(progress)
+			end)
+		end
+		checkpoint(progress)
+	end
+	if replacement then
+		for node, anchor in pairs(replacement) do
+			parents[node] = anchor
+		end
+	end
+	return replacement ~= nil
+end
+
 -- A passive's marginal value can change substantially in a larger allocation.
 -- Re-evaluate the least valuable removable tip and all replacements next to
 -- the remaining tree, including links outside the original shortest paths.
-local function refine(best, spec, parents, roots, evaluate, checkpoint)
+local function refine(best, budget, spec, parents, roots, evaluate, checkpoint)
 	local nodes = best.nodes
-	local rounds = math.min(best.count, 8)
+	local spare = budget - best.count
+	local rounds = math.min(best.count, 8) + spare
 	for round = 1, rounds do
-		local progress = 0.75 + 0.25 * (round - 1) / rounds
+		local progress = 0.80 + 0.20 * (round - 1) / rounds
 		local selected = sortedNodes(nodes)
 		local internal = { }
 		for _, node in ipairs(selected) do
@@ -87,7 +179,7 @@ local function refine(best, spec, parents, roots, evaluate, checkpoint)
 		end
 		local remove
 		for _, node in ipairs(selected) do
-			if not internal[node] then
+			if spare == 0 and not internal[node] then
 				nodes[node] = nil
 				local score, defence = evaluate(nodes)
 				nodes[node] = true
@@ -97,13 +189,17 @@ local function refine(best, spec, parents, roots, evaluate, checkpoint)
 				checkpoint(progress)
 			end
 		end
-		nodes[remove.node] = nil
+		-- Spend spare points before swapping a tip out.
+		local removed = remove and remove.node
+		if removed then
+			nodes[removed] = nil
+		end
 		local candidates = { }
 		for _, node in ipairs(roots) do
 			candidates[node] = spec
 		end
 		for _, node in ipairs(selected) do
-			if node ~= remove.node and not (parents[node] == spec and #node.path > 1) then
+			if node ~= removed and not isRemote(node) then
 				for _, other in ipairs(node.linked) do
 					if parents[other] and not candidates[other] then
 						candidates[other] = node
@@ -113,7 +209,7 @@ local function refine(best, spec, parents, roots, evaluate, checkpoint)
 		end
 		local replacement
 		for _, node in ipairs(sortedNodes(candidates)) do
-			if not nodes[node] and node ~= remove.node then
+			if not nodes[node] and node ~= removed then
 				nodes[node] = true
 				local score, defence = evaluate(nodes)
 				nodes[node] = nil
@@ -125,11 +221,22 @@ local function refine(best, spec, parents, roots, evaluate, checkpoint)
 			end
 		end
 		if not replacement then
-			nodes[remove.node] = true
-			break
+			if removed then
+				nodes[removed] = true
+				break
+			elseif best.count == 0 then
+				break
+			end
+			-- No useful addition. A swap may still improve the allocation.
+			spare = 0
+		else
+			if not removed then
+				best.count = best.count + 1
+				spare = spare - 1
+			end
+			nodes[replacement] = true
+			parents[replacement] = candidates[replacement]
 		end
-		nodes[replacement] = true
-		parents[replacement] = candidates[replacement]
 	end
 end
 
@@ -183,9 +290,14 @@ return function(spec, granted, budget, evaluate, checkpoint)
 			if better(score, defence, best) or (best.count > 0 and cost > best.count and score == best.score and defence == best.defence) then
 				best = { score = score, defence = defence, nodes = nodes, count = cost }
 			end
-			checkpoint(0.35 + 0.4 * (cost - 1 + index / #list) / #plans)
+			checkpoint(0.35 + 0.35 * (cost - 1 + index / #list) / #plans)
 		end
 	end
-	refine(best, spec, parents, children[spec], evaluate, checkpoint)
+	for pass = 1, 4 do
+		if not reroute(best, spec, parents, evaluate, checkpoint, 0.70 + 0.025 * (pass - 1)) then
+			break
+		end
+	end
+	refine(best, budget, spec, parents, children[spec], evaluate, checkpoint)
 	return best.nodes, best.count
 end
