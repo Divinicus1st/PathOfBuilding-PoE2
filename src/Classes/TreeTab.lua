@@ -296,6 +296,33 @@ function TreeTabClass:TreeTab(build)
 		return detail .. "\n" .. target .. "\nCompares promising combinations without allocating any passives."
 	end
 
+	self.controls.allocateBest = new("ButtonControl"):ButtonControl({ "LEFT", self.controls.showBest, "RIGHT" }, { 8, 0, 108, 20 }, "Allocate Best", function()
+		local spec, calcs = self.build.spec, self.build.calcsTab
+		local nodes = { }
+		for node in pairs(calcs.best.nodes) do
+			if spec.nodes[node.id] ~= node or node.alloc or not node.path then
+				return
+			end
+			t_insert(nodes, node)
+		end
+		if not spec.undo[1] then
+			spec:ResetUndo()
+		end
+		-- The preview can use shared routes that differ from each node's default path.
+		spec:AllocNodes(nodes)
+		spec:AddUndoState()
+		calcs.best = nil
+		self.build.buildFlag = true
+	end)
+	self.controls.allocateBest.enabled = function()
+		local calcs = self.build.calcsTab
+		local best = calcs.best
+		return not self.build.buildFlag and not calcs.powerBuildFlag and best ~= nil and best.nodes ~= nil
+			and best.count > 0 and best.count <= calcs:GetBestPointBudget()
+	end
+	self.controls.allocateBest.tooltipText = "Allocate the green Show Best nodes with normal passive points.\n"
+		.. "Attribute nodes use your last choice, or Strength by default.\nPress Ctrl+Z to undo the whole allocation."
+
 	-- Power Report List
 	local yPos = self.controls.treeHeatMap.y == 0 and self.controls.specSelect.height + 4 or self.controls.specSelect.height * 2 + 8
 	self.controls.powerReportList = new("PowerReportListControl"):PowerReportListControl({ "TOPLEFT", self.controls.specSelect, "BOTTOMLEFT" }, { 0, yPos, 700, 170 }, function(selectedNode)
@@ -420,6 +447,7 @@ function TreeTabClass:Draw(viewPort, inputEvents)
 								+ self.controls.versionSelect.width + self.controls.versionSelect.x
 								+ (self.isComparing and (self.controls.compareSelect.width + self.controls.compareSelect.x) or 0)
 	
+	self.controls.powerReport:SetAnchor("LEFT", self.controls.treeHeatMapStatSelect, "RIGHT", 8, 0)
 	local searchWidth = main.portraitMode and 200 or 300
 	local widthSecondLineControls = searchWidth + 8
 									--+ self.controls.findTimelessJewel.width + self.controls.findTimelessJewel.x
@@ -429,11 +457,12 @@ function TreeTabClass:Draw(viewPort, inputEvents)
 									+ (self.isCustomMaxDepth and (self.controls.nodePowerMaxDepthCustom.width + self.controls.nodePowerMaxDepthCustom.x) or 0)
 									+ (self.viewer.showHeatMap and (self.controls.treeHeatMapStatSelect.width + self.controls.treeHeatMapStatSelect.x 
 																	+ self.controls.powerReport.width + self.controls.powerReport.x
-																	+ self.controls.showBest.width + self.controls.showBest.x) or 0)
+																	+ self.controls.showBest.width + self.controls.showBest.x
+																	+ self.controls.allocateBest.width + self.controls.allocateBest.x) or 0)
 	
 	-- Let the search field shrink a little before wrapping the power controls.
 	local overflow = widthFirstLineControls + widthSecondLineControls + rightMargin - viewPort.width
-	if overflow > 0 and overflow <= searchWidth - 200 then
+	if overflow > 0 and overflow <= searchWidth - 100 then
 		searchWidth = searchWidth - overflow
 		widthSecondLineControls = widthSecondLineControls - overflow
 	end
@@ -456,6 +485,12 @@ function TreeTabClass:Draw(viewPort, inputEvents)
 		linesHeight = linesHeight * 2
 		self.controls.treeHeatMap:SetAnchor("TOPLEFT", self.controls.treeSearch, "BOTTOMLEFT", 124, 4)
 		self.controls.powerReportList:SetAnchor("TOPLEFT", self.controls.treeHeatMap, "BOTTOMLEFT", -124, self.controls.treeHeatMap.height + 6)
+		-- Keep the three action buttons together on narrow windows.
+		if self.viewer.showHeatMap and widthSecondLineControls - searchWidth - 8 + rightMargin > viewPort.width then
+			linesHeight = linesHeight + 24
+			self.controls.powerReport:SetAnchor("TOPLEFT", self.controls.treeHeatMap, "BOTTOMLEFT", -124, 4)
+			self.controls.powerReportList:SetAnchor("TOPLEFT", self.controls.powerReport, "BOTTOMLEFT", 0, self.controls.powerReport.height + 6)
+		end
 	end
 
 	-- determine positions for convert line of controls

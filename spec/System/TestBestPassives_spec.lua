@@ -182,6 +182,62 @@ describe("Show Best", function()
 		assert.are.equal(3, tab:GetBestPointBudget())
 	end)
 
+	it("allocates only the green route and undoes the entire selection in one step", function()
+		newBuild()
+		local tree, calcs, active = build.treeTab, build.calcsTab, build.spec
+		active:SelectClass(active.tree.classNameMap.Sorceress)
+		active:AllocNode(active.nodes[4739])
+		active.attributeIndex = active:GetAttributeIndexForNodeId(56935, "Intelligence")
+		tree.controls.treeHeatMap.changeFunc(true)
+		calcs.nodePowerMaxDepth = 12
+		calcs.powerBuildFlag = false
+		local button = tree.controls.allocateBest
+		local green = { }
+		-- Reach the upper attribute through Raw Power and Elemental Force,
+		-- bypassing the four attributes on its default path.
+		for _, id in ipairs({ 18845, 1755, 41965, 51184, 22314, 22821, 3823, 10192, 60230, 56935 }) do
+			green[active.nodes[id]] = true
+		end
+		calcs.best = { nodes = green, count = 10 }
+		active.allocMode = 1
+		button:Click()
+		assert.are.equal(11, active:CountAllocNodes())
+		for node in pairs(green) do
+			assert.is_true(node.alloc)
+			assert.are.equal(0, node.allocMode)
+		end
+		assert.are.equal(1, active.allocMode)
+		assert.are.equal("Intelligence", active.nodes[56935].dn)
+		assert.is_nil(calcs.best)
+		assert.is_true(build.buildFlag)
+		active:Undo()
+		assert.are.equal(1, active:CountAllocNodes())
+		assert.is_true(active.nodes[4739].alloc)
+		active:Redo()
+		assert.are.equal(11, active:CountAllocNodes())
+	end)
+
+	it("ignores incomplete, empty, stale and over-budget previews", function()
+		newBuild()
+		local tree, calcs = build.treeTab, build.calcsTab
+		tree.controls.treeHeatMap.changeFunc(true)
+		local button = tree.controls.allocateBest
+		calcs.powerBuildFlag = false
+		calcs.nodePowerMaxDepth = 1
+		assert.are.equal(false, button:IsEnabled())
+		calcs.best = { progress = 50 }
+		assert.are.equal(false, button:IsEnabled())
+		calcs.best = { nodes = { }, count = 0 }
+		assert.are.equal(false, button:IsEnabled())
+		calcs.best = { nodes = { [build.spec.nodes[56651]] = true, [build.spec.nodes[38143]] = true }, count = 2 }
+		assert.are.equal(false, button:IsEnabled())
+		calcs.nodePowerMaxDepth = 2
+		calcs.powerBuildFlag = true
+		assert.are.equal(false, button:IsEnabled())
+		button:Click()
+		assert.are.equal(0, build.spec:CountAllocNodes())
+	end)
+
 	it("allows a running preview to be cancelled or invalidated between frames", function()
 		local completed = 0
 		local tab = setmetatable({
