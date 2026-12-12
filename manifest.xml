@@ -151,7 +151,7 @@
 	<File name="Classes/NotesTab.lua" part="program" sha1="548de76c10ccc4265a84307b3217bd28c6e62f6d" />
 	<File name="Classes/PartyTab.lua" part="program" sha1="61c5e946a712295f4b62d88089c2e5d6968920b5" />
 	<File name="Classes/PassiveMasteryControl.lua" part="program" sha1="8e8a7bc2363ad0eff28987508766109300246565" />
-	<File name="Classes/PassiveSpec.lua" part="program" sha1="a34537f5cbb8e6584b4d18373f8ff23546fe21c3" />
+	<File name="Classes/PassiveSpec.lua" part="program" sha1="8d57b370b102f850bd92386cda7fa3ae527063a9" />
 	<File name="Classes/PassiveSpecListControl.lua" part="program" sha1="968c0eb2151a61fd7554411a84cf567da59236e9" />
 	<File name="Classes/PassiveTree.lua" part="program" sha1="529b278fc8811f6f349da30e052719c2cf732539" />
 	<File name="Classes/PassiveTreeView.lua" part="program" sha1="abf1fabcfc4e43a8a4a59c224a77c38159ba117b" />
@@ -183,7 +183,7 @@
 	<File name="Classes/TradeQueryRateLimiter.lua" part="program" sha1="6fd082323d2c52cf6aaa45aa2f38ffd98b8ff4b1" />
 	<File name="Classes/TradeQueryRequests.lua" part="program" sha1="f038df4098371d4b10ee743c9fec3f195a0642a2" />
 	<File name="Classes/TradeStatWeightMultiplierListControl.lua" part="program" sha1="b83a9eb1dad0e363acb3ce0cd28bb5e43fe08ced" />
-	<File name="Classes/TreeTab.lua" part="program" sha1="1400ac8b416f031833c4ef3e2958f52df6ef4821" />
+	<File name="Classes/TreeTab.lua" part="program" sha1="83554041dfb66ed30d1980a80336184a2790014e" />
 	<File name="Classes/UndoHandler.lua" part="program" sha1="c7ac89ba36ba15b91e0924217c43271d34a96ac7" />
 	<File name="Data/Assets.lua" part="program" sha1="d9181fdc68c8d140dd8297404cd721015be39201" />
 	<File name="Data/Bases/amulet.lua" part="program" sha1="adc0a5cf12acf03206c328b89d881914409eca6d" />
