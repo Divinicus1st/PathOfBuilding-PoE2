@@ -74,6 +74,58 @@ describe("Show Best", function()
 		assert.is_nil(nodes[a])
 	end)
 
+	it("finds a stronger three-point branch plus a separate passive before four points are refunded", function()
+		local trunk = add(root, 100)
+		local cold = trunk
+		for i = 1, 4 do
+			cold = add(cold, 5)
+		end
+		local speed = add(add(add(trunk, 1), 1), 1)
+		local spell = add(trunk, 4.5)
+		-- The standalone estimates favour damage. On the completed build,
+		-- cast speed wins, but no single swap can reach the notable.
+		for i = 1, 25 do
+			add(trunk, 4)
+		end
+		local function score(nodes)
+			local damage = sum(nodes)
+			if nodes[trunk] and nodes[speed] then
+				damage = damage + 18 + (nodes[spell] and 3 or 0)
+			end
+			return damage, 0
+		end
+		local nodes, count = solve(5, score)
+		assert.are.equal(5, count)
+		assert.are.equal(128.5, (score(nodes)))
+		assert.is_true(nodes[trunk] and nodes[speed] and nodes[spell])
+		assert.is_nil(nodes[cold])
+		assert.are.equal(1, speed.power.singleStat)
+	end)
+
+	it("can fund one branch from separate leaves without trading away DPS for defence", function()
+		local trunk = add(root, 100)
+		for i = 1, 4 do
+			add(trunk, 5)
+		end
+		local tip = add(add(add(add(trunk, 1), 1), 1), 1)
+		for i = 1, 25 do
+			add(trunk, 4)
+		end
+		local bonus = 15
+		local function score(nodes)
+			if nodes[tip] then
+				for _, node in ipairs(tip.path) do
+					assert.is_true(nodes[node])
+				end
+				return sum(nodes) + bonus, 1000
+			end
+			return sum(nodes)
+		end
+		assert.is_nil(solve(5, score)[tip])
+		bonus = 17
+		assert.is_true(solve(5, score)[tip])
+	end)
+
 	it("keeps the better finished score when a wider shortlist changes the starting pair", function()
 		local picks = { }
 		for value = 10, 3, -1 do
