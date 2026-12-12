@@ -163,79 +163,104 @@ local function reroute(best, spec, parents, evaluate, checkpoint, progress)
 	return replacement ~= nil
 end
 
--- A passive's marginal value can change substantially in a larger allocation.
--- Re-evaluate the least valuable removable tip and all replacements next to
--- the remaining tree, including links outside the original shortest paths.
-local function refine(best, budget, spec, parents, roots, evaluate, checkpoint)
-	local nodes = best.nodes
-	local spare = budget - best.count
-	local rounds = math.min(best.count, 8) + spare
-	for round = 1, rounds do
-		local progress = 0.80 + 0.20 * (round - 1) / rounds
-		local selected = sortedNodes(nodes)
-		local internal = { }
-		for _, node in ipairs(selected) do
-			internal[parents[node]] = true
+-- A junction in the shortest-path tree may be bypassed by other selected
+-- branches. Check reachability through the actual links before spending its point.
+local function connected(nodes, count, roots)
+	local seen, queue = { }, { }
+	for _, node in ipairs(roots) do
+		if nodes[node] then
+			seen[node] = true
+			table.insert(queue, node)
 		end
+	end
+	for _, node in ipairs(queue) do
+		if not isRemote(node) then
+			for _, other in ipairs(node.linked) do
+				if nodes[other] and not seen[other] then
+					seen[other] = true
+					table.insert(queue, other)
+				end
+			end
+		end
+	end
+	return #queue == count
+end
+
+-- Compare all accessible additions against the original score, even when
+-- trying to replace a node. A swap must improve the whole allocation.
+local function addBest(best, eligible, roots, removed, evaluate, checkpoint, progress)
+	local nodes, candidates = best.nodes, { }
+	for _, node in ipairs(roots) do
+		candidates[node] = true
+	end
+	for node in pairs(nodes) do
+		if not isRemote(node) then
+			for _, other in ipairs(node.linked) do
+				if eligible[other] then
+					candidates[other] = true
+				end
+			end
+		end
+	end
+	local replacement
+	for _, node in ipairs(sortedNodes(candidates)) do
+		if not nodes[node] and node ~= removed then
+			nodes[node] = true
+			local score, defence = evaluate(nodes)
+			nodes[node] = nil
+			if better(score, defence, best) then
+				best.score, best.defence = score, defence
+				replacement = node
+			end
+			checkpoint(progress)
+		end
+	end
+	if replacement then
+		nodes[replacement] = true
+		return true
+	end
+end
+
+local function refine(best, budget, eligible, roots, evaluate, checkpoint)
+	local nodes = best.nodes
+	local swapLimit = 8
+	local swaps, round = 0, 0
+	local rounds = budget - best.count + swapLimit
+	local function progress()
+		return 0.80 + 0.19 * math.min(1, round / rounds)
+	end
+	while true do
+		while best.count < budget and addBest(best, eligible, roots, nil, evaluate, checkpoint, progress()) do
+			best.count = best.count + 1
+			round = round + 1
+		end
+		-- Recheck after each change. An addition can complete a loop, and
+		-- removing one travel node can make another one indispensable.
 		local remove
-		for _, node in ipairs(selected) do
-			if spare == 0 and not internal[node] then
-				nodes[node] = nil
+		for _, node in ipairs(sortedNodes(nodes)) do
+			nodes[node] = nil
+			if connected(nodes, best.count - 1, roots) then
 				local score, defence = evaluate(nodes)
-				nodes[node] = true
 				if not remove or better(score, defence, remove) then
 					remove = { node = node, score = score, defence = defence }
 				end
-				checkpoint(progress)
 			end
+			nodes[node] = true
+			checkpoint(progress())
 		end
-		-- Spend spare points before swapping a tip out.
-		local removed = remove and remove.node
-		if removed then
-			nodes[removed] = nil
+		if not remove then
+			break
 		end
-		local candidates = { }
-		for _, node in ipairs(roots) do
-			candidates[node] = spec
-		end
-		for _, node in ipairs(selected) do
-			if node ~= removed and not isRemote(node) then
-				for _, other in ipairs(node.linked) do
-					if parents[other] and not candidates[other] then
-						candidates[other] = node
-					end
-				end
-			end
-		end
-		local replacement
-		for _, node in ipairs(sortedNodes(candidates)) do
-			if not nodes[node] and node ~= removed then
-				nodes[node] = true
-				local score, defence = evaluate(nodes)
-				nodes[node] = nil
-				if better(score, defence, best) then
-					best.score, best.defence = score, defence
-					replacement = node
-				end
-				checkpoint(progress)
-			end
-		end
-		if not replacement then
-			if removed then
-				nodes[removed] = true
-				break
-			elseif best.count == 0 then
-				break
-			end
-			-- No useful addition. A swap may still improve the allocation.
-			spare = 0
+		nodes[remove.node] = nil
+		if not better(best.score, best.defence, remove) then
+			-- Keep the freed point even if there is no useful replacement.
+			best.count = best.count - 1
+			best.score, best.defence = remove.score, remove.defence
+		elseif swaps < swapLimit and addBest(best, eligible, roots, remove.node, evaluate, checkpoint, progress()) then
+			swaps, round = swaps + 1, round + 1
 		else
-			if not removed then
-				best.count = best.count + 1
-				spare = spare - 1
-			end
-			nodes[replacement] = true
-			parents[replacement] = candidates[replacement]
+			nodes[remove.node] = true
+			break
 		end
 	end
 end
@@ -298,6 +323,6 @@ return function(spec, granted, budget, evaluate, checkpoint)
 			break
 		end
 	end
-	refine(best, budget, spec, parents, children[spec], evaluate, checkpoint)
+	refine(best, budget, parents, children[spec], evaluate, checkpoint)
 	return best.nodes, best.count
 end

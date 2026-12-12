@@ -100,6 +100,56 @@ describe("Show Best", function()
 		assert.are.equal(235, (sum(nodes)))
 	end)
 
+	it("removes a redundant four-point route through a shared junction and reinvests the points", function()
+		-- The Sorceress start has two routes to Raw Power. A second loop
+		-- connects Raw Power back to the upper tree through Elemental Force.
+		local first = add(root)
+		local second = add(first)
+		local junction = add(second)
+		local fourth = add(junction)
+		local upper = add(fourth, 10)
+		local rawPower = add(junction, 20)
+		local spellDamage = add(add(add(root, 10), 8), 8)
+		table.insert(spellDamage.linked, rawPower)
+		table.insert(rawPower.linked, spellDamage)
+		local elementalForce = add(add(add(rawPower, 8), 10), 20)
+		local link = add(add(upper, 8), 10)
+		table.insert(elementalForce.linked, link)
+		table.insert(link.linked, elementalForce)
+		local extra = add(add(add(add(root, 1), 1), 1), 1)
+
+		local nodes, count = solve(14)
+		for _, travel in ipairs({ first, second, junction, fourth }) do
+			assert.is_nil(nodes[travel])
+		end
+		assert.is_true(nodes[rawPower] and nodes[upper] and nodes[spellDamage] and nodes[elementalForce])
+		assert.is_true(nodes[extra])
+		assert.are.equal(14, count)
+	end)
+
+	it("keeps a necessary travel node even when a remote passive links to the destination", function()
+		local entry = add(root)
+		local destination = add(entry, 20)
+		local remote = add(add(root), 10)
+		remote.intuitiveLeapLikesAffecting = { true }
+		table.insert(remote.linked, destination)
+		table.insert(destination.linked, remote)
+
+		local nodes, count = solve(3)
+		assert.is_true(nodes[entry] and nodes[destination] and nodes[remote])
+		assert.are.equal(3, count)
+	end)
+
+	it("keeps a node that adds defence in combination and drops a spare with no benefit", function()
+		local offence, defence, spare = add(root, 10), add(root), add(root)
+		local nodes, count = solve(3, function(set)
+			return sum(set), set[offence] and set[defence] and 1 or 0
+		end)
+		assert.is_true(nodes[offence] and nodes[defence])
+		assert.is_nil(nodes[spare])
+		assert.are.equal(2, count)
+	end)
+
 	it("never reconnects a branch to its own descendants", function()
 		local entry = add(root)
 		local junction = add(entry, 20)
