@@ -58,6 +58,10 @@ local function insertPlan(list, left, right, limit)
 	if #list == limit and not better(score, defence, list[limit]) then
 		return
 	end
+	if limit == 1 then
+		list[1] = { score = score, defence = defence, left = left, right = right }
+		return
+	end
 	local pos = #list + 1
 	while pos > 1 and better(score, defence, list[pos - 1]) do
 		pos = pos - 1
@@ -66,12 +70,16 @@ local function insertPlan(list, left, right, limit)
 	list[limit + 1] = nil
 end
 
-local function collect(plan, nodes)
+local function collect(plan, nodes, order)
 	if plan.left then
-		collect(plan.left, nodes)
-		collect(plan.right, nodes)
+		collect(plan.left, nodes, order)
+		collect(plan.right, nodes, order)
 	elseif plan.node then
-		nodes[plan.node] = true
+		if order then
+			order[#order + 1] = plan.node
+		else
+			nodes[plan.node] = true
+		end
 	end
 end
 
@@ -353,6 +361,128 @@ local function makePlans(spec, children, budget, checkpoint, powers, width)
 	return solve(spec, budget)
 end
 
+-- A worker runs only the pure branch planner. The calculator, build, and
+-- selection of the winning plan all stay on the original thread. Number
+-- the nodes in breadth-first order to preserve each parent's child order.
+local function workerPlans(points, width, input)
+	local children, powers = { }, { [0] = { } }
+	local index = 0
+	for parent, score, defence in input:gmatch("(%d+) (%S+) (%S+)\n") do
+		parent = tonumber(parent)
+		index = index + 1
+		children[parent] = children[parent] or { }
+		table.insert(children[parent], index)
+		powers[index] = { singleStat = assert(tonumber(score)), singleDefence = assert(tonumber(defence)) }
+	end
+	local plans = makePlans(0, children, points, function() end, powers, width)
+	local indices = { }
+	for _, plan in ipairs(plans[points]) do
+		collect(plan, nil, indices)
+	end
+	return table.concat(indices, " ")
+end
+
+if ... == "workerPlans" then
+	return workerPlans(select(2, ...))
+end
+
+local workerScript = [[
+	local path, points, width, input = ...
+	return assert(loadfile(path))("workerPlans", points, width, input)
+]]
+
+local function startWorker(job, spec, powers)
+	if coroutine.running() then
+		return
+	end
+	local indices, input = { [spec] = 0 }, { }
+	for i, node in ipairs(job.queue) do
+		indices[node] = i
+		local power = powers[node]
+		-- 17 significant digits round-trip a double without changing ties.
+		power.text = power.text or string.format(" %.17g %.17g\n", power.singleStat, power.singleDefence)
+		input[i] = indices[job.parents[node]] .. power.text
+	end
+	local path = GetScriptPath() .. "/Modules/BestPassives.lua"
+	local id = LaunchSubScript(workerScript, "", "", path, job.points, job.width, table.concat(input))
+	if id then
+		local result = { id = id, start = GetTime() }
+		launch:RegisterSubScript(id, function(value) result.value = value end)
+		job.result = result
+	end
+end
+
+local function readWorker(job)
+	local result = job.result
+	if not result then
+		return
+	end
+	while launch.subScripts[result.id] and GetTime() - result.start < 2000 do
+		coroutine.yield()
+	end
+	if type(result.value) ~= "string" then
+		return
+	end
+	local nodes = { }
+	for index in result.value:gmatch("%d+") do
+		local node = job.queue[tonumber(index)]
+		if not node then
+			return
+		end
+		table.insert(nodes, node)
+	end
+	if #nodes > 0 and #nodes <= job.width * job.points and #nodes % job.points == 0 then
+		return nodes
+	end
+end
+
+-- A batch ends before the next calculator call. Plan the last job locally
+-- while other cores work, then score all plans in the original order.
+local function planBatch(spec, powers, report)
+	local threads = tonumber(os.getenv("NUMBER_OF_PROCESSORS")) or 1
+	if threads < 2 or not coroutine.running() or not LaunchSubScript or not launch or not launch.subScripts
+		or not launch.RegisterSubScript or not GetScriptPath or GetScriptPath() == "" then
+		return
+	end
+	-- Keep the main thread busy with one job and limit temporary Lua states.
+	local size, pending = math.min(4, threads), { }
+	return function(job)
+		if job then
+			pending[#pending + 1] = job
+			if #pending < size then
+				return
+			end
+		end
+		if #pending == 0 then
+			return
+		end
+		for i = 1, #pending - 1 do
+			-- BuildPower handles this request outside the search coroutine.
+			coroutine.yield(function() startWorker(pending[i], spec, powers) end)
+			report()
+		end
+		local last = pending[#pending]
+		local localPlans = last.plan()
+		for _, task in ipairs(pending) do
+			local nodes = readWorker(task)
+			if nodes then
+				for start = 1, #nodes, task.points do
+					local trial = copyTable(task.base, true)
+					for i = start, start + task.points - 1 do
+						trial[nodes[i]] = true
+					end
+					task.consider(trial, task.points)
+					report()
+				end
+			else
+				-- No worker support, a thread error, or a timeout is harmless.
+				task.score(task == last and localPlans or task.plan())
+			end
+		end
+		pending = { }
+	end
+end
+
 -- Removing just one leaf can never pay for a branch behind several travel
 -- nodes. Cut whole subtrees from a spanning tree of the current selection.
 -- For each cost, also try combining a cut with the best smaller refund.
@@ -488,11 +618,16 @@ end
 -- The initial local search can take back some of its refunded passives.
 -- The wider search excludes the entire original proposal from additions so
 -- repurchasing it cannot crowd out a genuinely different branch.
-local function tryBranches(spec, base, original, eligible, roots, points, powers, consider, report)
+local function tryBranches(spec, base, original, eligible, roots, points, powers, consider, report, batch)
 	local queue, parents, children = alternatives(spec, base.nodes, original, eligible, roots, points, function() report(0) end)
 	local localSearch = original == base.nodes
+	local flushed = false
 	for i, node in ipairs(queue) do
 		if not powers[node] then
+			if batch and not flushed then
+				batch()
+				flushed = true
+			end
 			local nodes = copyTable(base.nodes, true)
 			local before, defence, cost = base.score, base.defence, 1
 			nodes[node] = true
@@ -513,17 +648,30 @@ local function tryBranches(spec, base, original, eligible, roots, points, powers
 		-- Spend more of the shortlist on small exchanges. Every affordable
 		-- size gets at least one plan, even when replacing an entire tree.
 		local width = math.max(1, math.min(planLimit(points), math.floor(96 / points)))
-		local plans = makePlans(spec, children, points, function(done)
-			report(0.7 + 0.2 * (done / #queue))
-		end, powers, width)
-		local first = localSearch and 1 or points
-		for cost = first, #plans do
-			for i, plan in ipairs(plans[cost]) do
-				local nodes = copyTable(base.nodes, true)
-				collect(plan, nodes)
-				consider(nodes, cost)
-				report(0.9 + 0.1 * ((cost - first + i / #plans[cost]) / (#plans - first + 1)))
+		local function plan()
+			return makePlans(spec, children, points, function(done)
+				report(0.7 + 0.2 * (done / #queue))
+			end, powers, width)
+		end
+		local function score(plans)
+			local first = localSearch and 1 or points
+			for cost = first, #plans do
+				for i, candidate in ipairs(plans[cost]) do
+					local nodes = copyTable(base.nodes, true)
+					collect(candidate, nodes)
+					consider(nodes, cost)
+					report(0.9 + 0.1 * ((cost - first + i / #plans[cost]) / (#plans - first + 1)))
+				end
 			end
+		end
+		if batch and not localSearch and #queue >= 512 then
+			batch({ points = points, width = width, queue = queue, parents = parents,
+				base = base.nodes, plan = plan, score = score, consider = consider })
+		else
+			if batch then
+				batch()
+			end
+			score(plan())
 		end
 	end
 end
@@ -555,6 +703,8 @@ end
 local function exchange(best, spec, budget, eligible, roots, evaluate, report)
 	local retained = retainedPlans(best, spec, roots, evaluate, function(p) report(0.15 * p) end)
 	local powers, winner = { }, best
+	local progress = 0.15
+	local batch = planBatch(spec, powers, function() report(progress) end)
 	for points = 1, budget do
 		local count = math.min(best.count, budget - points)
 		local function consider(nodes, cost)
@@ -565,12 +715,37 @@ local function exchange(best, spec, budget, eligible, roots, evaluate, report)
 			return score, defence
 		end
 		local function step(fraction)
-			report(0.15 + 0.85 * math.sqrt((points - 1 + fraction) / budget))
+			progress = math.max(progress, 0.15 + 0.85 * math.sqrt((points - 1 + fraction) / budget))
+			report(progress)
 		end
-		tryBranches(spec, retained[count], best.nodes, eligible, roots, points, powers, consider, step)
+		tryBranches(spec, retained[count], best.nodes, eligible, roots, points, powers, consider, step, batch)
 		step(1)
 	end
+	if batch then
+		batch()
+	end
 	return winner
+end
+
+-- A score is valid only for this build, stat and invocation. Include the
+-- exact node IDs: identical modifiers can behave differently near jewels.
+local function cachedEvaluator(evaluate)
+	local cache = { }
+	return function(nodes)
+		local ids = { }
+		for node in pairs(nodes) do
+			ids[#ids + 1] = node.id
+		end
+		table.sort(ids)
+		local key = table.concat(ids, ",")
+		local entry = cache[key]
+		if not entry then
+			local score, defence = evaluate(nodes)
+			entry = { score, defence }
+			cache[key] = entry
+		end
+		return entry[1], entry[2]
+	end
 end
 
 return function(spec, granted, budget, evaluate, checkpoint, previous, reference)
@@ -578,6 +753,7 @@ return function(spec, granted, budget, evaluate, checkpoint, previous, reference
 		return { }, 0
 	end
 	local children, parents, total = getBranches(spec, granted, budget)
+	evaluate = cachedEvaluator(evaluate)
 	local shortlist = budget <= 15 and 12 or 4
 	local limit = planLimit(budget)
 	-- Large budgets spend most of their time evaluating neighbours during

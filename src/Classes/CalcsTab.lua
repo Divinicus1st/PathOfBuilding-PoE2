@@ -558,11 +558,20 @@ function CalcsTabClass:BuildPower()
 	elseif self.best and not self.best.nodes then
 		local best = self.best
 		best.builder = best.builder or coroutine.create(self.BuildBestPassives)
-		local ok, err = coroutine.resume(best.builder, self, best)
+		local ok, result = coroutine.resume(best.builder, self, best)
+		-- SimpleGraphic must launch subscripts on the main Lua stack. A
+		-- normal frame-budget yield returns nothing and ends this frame.
+		while ok and type(result) == "function" do
+			if not coroutine.running() then
+				-- The planner falls back to local work if dispatch fails.
+				pcall(result)
+			end
+			ok, result = coroutine.resume(best.builder)
+		end
 		if not ok then
 			self.best = nil
 			if launch.devMode then
-				error(err)
+				error(result)
 			end
 			t_insert(main.toastMessages, "Unable to calculate best passives.")
 		end

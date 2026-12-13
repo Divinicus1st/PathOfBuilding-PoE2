@@ -34,6 +34,80 @@ describe("Show Best", function()
 		return findBestPassives(spec, granted or { }, points, evaluate or sum, function() end, previous, reference)
 	end
 
+	it("caches exact sets only for one search and keeps equal-looking passives distinct", function()
+		local a, b = add(root, 1), add(root, 1)
+		local preferred, seen = b, { }
+		local function score(nodes)
+			local key = (nodes[a] and 1 or 0) + (nodes[b] and 2 or 0)
+			assert.is_nil(seen[key])
+			seen[key] = true
+			return nodes[preferred] and 2 or 1, 0
+		end
+		assert.is_true(solve(1, score)[b])
+		assert.is_true(seen[1] and seen[2])
+		preferred, seen = a, { }
+		assert.is_true(solve(1, score)[a])
+	end)
+
+	it("preserves worker plan order, shared paths and close scores", function()
+		local input = "0 0 0\n0 0 0\n1 1 100\n2 1.0000000000000002 0\n"
+		assert.are.equal("2 4 1 3", LoadModule("Modules/BestPassives", "workerPlans", 2, 2, input))
+		input = "0 0 0\n0 2 0\n1 3 0\n1 3 0\n"
+		assert.are.equal("1 3 4", LoadModule("Modules/BestPassives", "workerPlans", 3, 1, input))
+	end)
+
+	it("scores the same allocations in order when workers finish backwards and one fails", function()
+		for i = 1, 530 do
+			add(root, i % 7, i % 3)
+		end
+		local function key(nodes)
+			local ids = { }
+			for node in pairs(nodes) do
+				table.insert(ids, node.id)
+			end
+			table.sort(ids)
+			return table.concat(ids, ",")
+		end
+		local visits, nextVisit = { }, 1
+		local expected = solve(6, function(nodes)
+			table.insert(visits, key(nodes))
+			return sum(nodes)
+		end)
+		local jobs, scripts = { }, { subScripts = { }, RegisterSubScript = launch.RegisterSubScript }
+		local env = setmetatable({
+			launch = scripts,
+			os = { getenv = function() return "4" end },
+			GetScriptPath = function() return "." end,
+			LaunchSubScript = function(script, _, _, ...)
+				table.insert(jobs, assert(loadstring(script))(...))
+				return #jobs
+			end,
+		}, { __index = _G })
+		local parallel = setfenv(assert(loadfile("Modules/BestPassives.lua")), env)()
+		local tab = setmetatable({ best = { }, BuildBestPassives = function(self, best)
+			best.nodes = parallel(spec, { }, 6, function(nodes)
+				assert.are.equal(visits[nextVisit], key(nodes))
+				nextVisit = nextVisit + 1
+				return sum(nodes)
+			end, function() end)
+		end }, common.classes.CalcsTab)
+		repeat
+			tab:BuildPower()
+			for id = #jobs, 1, -1 do
+				if scripts.subScripts[id] then
+					if id == 1 then
+						launch.OnSubError(scripts, id, "simulated failure")
+					else
+						launch.OnSubFinished(scripts, id, jobs[id])
+					end
+				end
+			end
+		until tab.best.nodes
+		assert.is_true(#jobs >= 2)
+		assert.are.equal(#visits + 1, nextVisit)
+		assert.are.equal(key(expected), key(tab.best.nodes))
+	end)
+
 	it("pays for three shared travel nodes once and takes both notables", function()
 		local tempting = add(add(root), 14)
 		local first = add(root)
