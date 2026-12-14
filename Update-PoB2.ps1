@@ -26,8 +26,8 @@ $oldFiles = @{}
 foreach ($item in $old.PoBVersion.File) { $oldFiles[$item.name] = $item.sha1 }
 switch ($Branch) {
     'optimize-tree' {
-        $revision = 'a75b82812299d1a858711cfc92110c743895c0fc'
-        $digest = '06fab0c211fc55531022b1b22a7a1889f7dc272bcfc54d5af3d708a79cdb778d'
+        $revision = '3ede7ee866619e4ffdd39e1b22ecf8f0e249998b'
+        $digest = '8041c402cc0bd35e6483a8a2172558eecb3f67c5bbba4dfe551947782a50adcd'
     }
     'show-best' {
         $revision = '8a7452ac40f0df7282c6834d426f2e47bb4c4b9b'
@@ -97,6 +97,16 @@ function Get-PoBFileDigest([string]$File) {
     finally { $sha.Dispose() }
 }
 
+function Copy-PoBReleaseFile([string]$RelativePath, [string]$Destination) {
+    if ($archive) {
+        $entry = $archive.GetEntry("PathOfBuilding-PoE2-$revision/$RelativePath")
+        [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $Destination)
+    } else {
+        $uri = "https://raw.githubusercontent.com/Divinicus1st/PathOfBuilding-PoE2/$revision/$RelativePath"
+        Invoke-WebRequest -UseBasicParsing -Uri $uri -OutFile $Destination -TimeoutSec 120
+    }
+}
+
 # Stage on the same volume so replaced files can be rolled back on any error.
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $stage = Join-Path $root ('.pob-update-' + [guid]::NewGuid().ToString('N'))
@@ -105,14 +115,18 @@ $files = [ordered]@{}
 $done = [Collections.Generic.Stack[string]]::new()
 $keepStage = $false
 try {
-    $zip = Join-Path $stage 'pob.zip'
-    Write-Host "Downloading PoB2 0.26.0 ($Branch, about 410 MiB)..."
-    Invoke-WebRequest -UseBasicParsing -Uri "https://codeload.github.com/Divinicus1st/PathOfBuilding-PoE2/zip/$revision" -OutFile $zip -TimeoutSec 900
-    $archive = [IO.Compression.ZipFile]::OpenRead($zip)
+    $archive = $null
+    if ($old.PoBVersion.Version.number -eq '0.26.0') {
+        Write-Host "Checking PoB2 0.26.0 ($Branch) for changed files..."
+    } else {
+        $zip = Join-Path $stage 'pob.zip'
+        Write-Host "Downloading PoB2 0.26.0 ($Branch, about 410 MiB)..."
+        Invoke-WebRequest -UseBasicParsing -Uri "https://codeload.github.com/Divinicus1st/PathOfBuilding-PoE2/zip/$revision" -OutFile $zip -TimeoutSec 900
+        $archive = [IO.Compression.ZipFile]::OpenRead($zip)
+    }
     try {
-        $prefix = "PathOfBuilding-PoE2-$revision/"
         $manifest = Join-Path $stage 'manifest.xml'
-        [IO.Compression.ZipFileExtensions]::ExtractToFile($archive.GetEntry($prefix + 'manifest.xml'), $manifest)
+        Copy-PoBReleaseFile 'manifest.xml' $manifest
         if ((Get-FileHash -LiteralPath $manifest -Algorithm SHA256).Hash -ne $digest) { throw 'Invalid release manifest.' }
         [xml]$new = [IO.File]::ReadAllText($manifest)
         Write-Host 'Checking the installed files and verifying the download...'
@@ -131,7 +145,7 @@ try {
                 }
             }
             $temp = Join-Path $stage ([string]$files.Count + '.new')
-            [IO.Compression.ZipFileExtensions]::ExtractToFile($archive.GetEntry($prefix + $relative), $temp)
+            Copy-PoBReleaseFile $relative $temp
             if ((Get-PoBFileDigest $temp) -ne $item.sha1) { throw "Verification failed for $name." }
             $files[$target] = $temp
         }
@@ -141,7 +155,7 @@ try {
             $new.Save($manifest)
         }
         $files[$manifestPath] = $manifest
-    } finally { $archive.Dispose() }
+    } finally { if ($archive) { $archive.Dispose() } }
 
     try {
         foreach ($target in $files.Keys) {
