@@ -61,6 +61,75 @@ describe("Optimize tree", function()
 		assert.is_true(plan.remove[a] and plan.remove[b] and plan.add[x] and plan.add[y])
 	end)
 
+	it("can move disconnected minor bonuses together to eliminate a travel point", function()
+		local goal = node("Notable")
+		local old = travel()
+		local a, b = node("Normal", "cast"), node("Normal", "cold")
+		local x, y = node("Normal", "cast", false), node("Normal", "cold", false)
+		link(start, old, goal)
+		link(start, a)
+		link(start, b)
+		-- Neither swap alone connects the goal without the attribute node.
+		link(start, x, y, goal)
+		local plan = search()
+		assert.are.equal(1, plan.saved)
+		assert.is_true(plan.remove[old] and plan.remove[a] and plan.remove[b])
+		assert.is_true(plan.add[x] and plan.add[y])
+	end)
+
+	it("prefers fewer changes between equally short routes", function()
+		local goal, extra = node("Notable"), travel()
+		local middle = travel()
+		link(start, travel(false), goal)
+		link(start, middle, goal)
+		link(start, extra)
+		local plan = search()
+		assert.are.equal(1, plan.saved)
+		assert.is_true(plan.remove[extra])
+		assert.is_nil(next(plan.add))
+	end)
+
+	it("colours both sides of a reroute up to the shared endpoint", function()
+		newBuild()
+		local s, tab = build.spec, build.treeTab
+		s:SelectClass(s.tree.classNameMap.Sorceress)
+		local root, children = nil, { }
+		for _, node in ipairs(s.nodes[next(s.allocNodes)].linked) do
+			if node.type == "Normal" then
+				root = node.id
+				for _, other in ipairs(node.linked) do
+					if other.type == "Normal" then table.insert(children, other) end
+				end
+				break
+			end
+		end
+		local a, b = unpack(children)
+		s.attributeIndex = 1
+		s:AllocNode(a)
+		build.buildFlag = true
+		runCallback("OnFrame")
+		runCallback("OnFrame")
+		local viewer = tab.viewer
+		viewer.zoom, viewer.zoomX, viewer.zoomY = 0.65, 0, 0
+		local function check(oldColour, newColour)
+			viewer:Draw(build, { x = 0, y = 0, width = 1280, height = 720 }, { })
+			local colours = { }
+			for _, list in pairs(viewer.connectorQueue) do
+				for i = 1, list.n do
+					local c = list[i]
+					if c.nodeId1 == root then colours[c.nodeId2] = c.colour end
+					if c.nodeId2 == root then colours[c.nodeId1] = c.colour end
+				end
+			end
+			assert.are.equal(oldColour, colours[a.id])
+			assert.are.equal(newColour, colours[b.id])
+		end
+		tab.travel = { plan = { remove = { [a] = true }, add = { [b] = true } } }
+		check("^xFF0000", "^x00FF00")
+		tab.travel = nil
+		check("^xFFFFFF", "^xFFFFFF")
+	end)
+
 	it("rejects different bonuses, different jewel effects and mismatched quantities", function()
 		local goal = node("Notable")
 		local a, b, c = node("Normal", "8%"), node("Normal", "6%", false), node("Normal", "8%", false)

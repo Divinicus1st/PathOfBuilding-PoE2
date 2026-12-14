@@ -85,193 +85,271 @@ local function graph(spec, env)
 	return root, original, travel, minor, links
 end
 
--- Start with a required cluster or a possible shared junction. Grow a connected
--- tree by finding the nearest remaining cluster from *all* nodes reached so far.
--- Absorb adjacent required nodes for free. Only new travel nodes count as cost.
-local function connect(seed, required, count, travel, links, limit)
-	local taken, tree, cost = { }, { }, 0
-	local function add(node)
-		tree[#tree + 1] = node
-		taken[node] = true
-		if required[node] then count = count - 1 else cost = cost + 1 end
-	end
-	add(seed)
-	local expanded = 0
-	while count > 0 do
-		while expanded < #tree do
-			expanded = expanded + 1
-			for _, other in ipairs(links[tree[expanded]]) do
-				if required[other] and not taken[other] then add(other) end
-			end
-		end
-		if count == 0 then break end
-		if cost >= limit then return end
-		local queue, from = { }, { }
-		for _, node in ipairs(tree) do
-			for _, nextNode in ipairs(links[node]) do
-				if travel[nextNode] and not taken[nextNode] and not from[nextNode] then
-					queue[#queue + 1] = nextNode
-					from[nextNode] = node
+-- Find unavoidable junctions with a depth-first traversal from the class.
+-- If a child's subtree contains a required node and cannot reach an ancestor
+-- of its parent without going through that parent, the parent is mandatory.
+local function junctions(root, links, blocked, chosen)
+	local order, low, forced, index = { }, { }, { }, 0
+	local function visit(node, parent)
+		index = index + 1
+		order[node], low[node] = index, index
+		local required = chosen[node]
+		for _, other in ipairs(links[node]) do
+			if not blocked[other] and other ~= parent then
+				if order[other] then
+					low[node] = math.min(low[node], order[other])
+				else
+					if visit(other, node) then
+						if low[other] >= order[node] then forced[node] = true end
+						required = true
+					end
+					low[node] = math.min(low[node], low[other])
 				end
 			end
 		end
-		local target
+		return required
+	end
+	visit(root)
+	return forced, order
+end
+
+-- Lower bound by directed cuts. Orient any solution towards the class start.
+-- Each extra travel node pays one point on its link to its parent. Treat all
+-- small bonuses as free here, even if a real solution cannot take them all.
+-- Grow a region from each required node along free links. If it cannot reach
+-- the start, every solution must pay for at least one link leaving the region.
+-- Make ALL those exits free before counting another point. This prevents
+-- double counting, even when several branches use the same path.
+local function lowerBound(root, links, travel, chosen, blocked, required, limit, checkpoint)
+	local free, pending, queue = { }, { }, { }
+	local points, smallest = 0, nil
+	for _, node in ipairs(required) do
+		if node ~= root then
+			pending[node] = true
+			queue[#queue + 1] = node
+		end
+	end
+	for i, start in ipairs(queue) do
+		if i % 16 == 0 then checkpoint() end
+		if pending[start] then
+			pending[start] = nil
+			local seen, region, border = { [start] = true }, { start }, { }
+			for _, node in ipairs(region) do
+				local pay = travel[node] and not chosen[node]
+				local outside = false
+				for _, other in ipairs(links[node]) do
+					if not seen[other] and not blocked[other] then
+						if pay and not (free[node] and free[node][other]) then
+							outside = true
+						else
+							seen[other] = true
+							region[#region + 1] = other
+						end
+					end
+				end
+				if outside then border[#border + 1] = node end
+				if seen[root] then break end
+			end
+			if not seen[root] then
+				points = points + 1
+				if points >= limit then return limit end
+				-- Some neighbours may have been reached later from inside the region.
+				local cut = { }
+				for _, node in ipairs(border) do
+					local exits = free[node] or { }
+					local added = false
+					for _, other in ipairs(links[node]) do
+						if not seen[other] and not blocked[other] then
+							exits[other] = true
+							added = true
+						end
+					end
+					if added then
+						free[node] = exits
+						cut[#cut + 1] = node
+					end
+				end
+				if #cut == 0 then return limit end
+				if not smallest or #cut < #smallest then smallest = cut end
+				-- Grow the merged region again after the other branches get a turn.
+				for _, node in ipairs(region) do pending[node] = nil end
+				pending[start] = true
+				queue[#queue + 1] = start
+			end
+		end
+	end
+	return points, smallest, free
+end
+
+-- Starting at the class, follow the above links in reverse. Each layer costs
+-- one point beyond the lower bound. No solution below the limit can reach
+-- the first unaffordable layer, so exclude it and check for new forced nodes.
+local function excludeDistant(root, links, travel, chosen, blocked, free, limit)
+	local queue, seen = { root }, { [root] = true }
+	for distance = 1, limit do
+		local nextLayer = { }
 		for _, node in ipairs(queue) do
 			for _, other in ipairs(links[node]) do
-				if not taken[other] and not from[other] then
-					if required[other] then
-						target = node
-						break
-					elseif travel[other] then
+				if not seen[other] and not blocked[other] then
+					if chosen[other] or not travel[other] or (free[other] and free[other][node]) then
+						seen[other] = true
 						queue[#queue + 1] = other
-						from[other] = node
+					else
+						nextLayer[other] = true
 					end
 				end
 			end
-			if target then break end
 		end
-		if not target then return end
-		while not taken[target] do
-			add(target)
-			target = from[target]
+		queue = { }
+		for node in pairs(nextLayer) do
+			if not seen[node] then
+				seen[node] = true
+				queue[#queue + 1] = node
+				if distance == limit then blocked[node] = true end
+			end
 		end
+		if #queue == 0 then return false end
 	end
-	return taken
+	return true
 end
 
--- Remove unused ends and loops, including those already in the original tree.
--- Check connectivity after each removal since two shortcuts can depend on each other.
-local function prune(root, taken, required, count, travel, links)
-	local function reachesAll()
-		local seen, queue, left = { [root] = true }, { root }, count
-		for _, node in ipairs(queue) do
-			if required[node] then
-				left = left - 1
-				if left == 0 then return true end
-			end
-			for _, other in ipairs(links[node]) do
-				if taken[other] and not seen[other] then
-					seen[other] = true
-					queue[#queue + 1] = other
+-- With all paid cuts resolved, the free paths may still require incompatible
+-- bonuses. Connect the component with the fewest exits first. A single
+-- connected component still needs an exit if some bonuses are missing.
+local function nextChoices(links, chosen, blocked, required, missing)
+	local seen, smallest = { }, nil
+	for _, start in ipairs(required) do
+		if not seen[start] then
+			local group, exits, adjacent = { start }, { }, { }
+			seen[start] = true
+			for _, node in ipairs(group) do
+				for _, other in ipairs(links[node]) do
+					if not seen[other] and not blocked[other] then
+						if chosen[other] then
+							seen[other] = true
+							group[#group + 1] = other
+						elseif not adjacent[other] then
+							adjacent[other] = true
+							exits[#exits + 1] = other
+						end
+					end
 				end
 			end
+			if #group == #required and missing == 0 then return nil end
+			if not smallest or #exits < #smallest then smallest = exits end
 		end
-		return false
 	end
-	local cost, changes = 0, 0
-	local nodes = sorted(taken)
-	for _, node in ipairs(nodes) do
-		if travel[node] then
-			taken[node] = nil
-			if not reachesAll() then
-				taken[node] = true
-				cost = cost + 1
-			end
-		end
-		if taken[node] and not node.alloc then changes = changes + 1 end
-	end
-	return cost, changes
-end
-
--- Index simple chains of interchangeable minors by their multiset of bonuses.
--- This lets us enter a cluster from the opposite side even when moving just
--- one passive would temporarily disconnect it. Never trade two small bonuses
--- for a single larger one, or use a stat the player did not choose.
-local function chains(nodes, minor, links, counts, checkpoint)
-	local result, seen, path, used = { }, { }, { }, { }
-	local function visit(node)
-		local key = minor[node]
-		if not nodes[node] or used[node] or not key or (counts[key] or 0) == 0 then return end
-		counts[key] = counts[key] - 1
-		used[node] = true
-		path[#path + 1] = node
-		local ids, keys = { }, { }
-		for i, n in ipairs(path) do ids[i], keys[i] = n.id, minor[n] end
-		table.sort(ids)
-		local signature = table.concat(ids, ",")
-		if not seen[signature] then
-			seen[signature] = true
-			table.sort(keys)
-			local group = table.concat(keys, "\0")
-			result[group] = result[group] or { }
-			table.insert(result[group], { unpack(path) })
-			checkpoint()
-		end
-		for _, other in ipairs(links[node]) do visit(other) end
-		path[#path] = nil
-		used[node] = nil
-		counts[key] = counts[key] + 1
-	end
-	for _, node in ipairs(sorted(nodes)) do visit(node) end
-	return result
+	return smallest
 end
 
 return function(spec, env, checkpoint)
 	local root, original, travel, minor, links = graph(spec, env)
 	if not root then return end
-	local required, count, initial = { }, 0, 0
+	local locked, counts, initial, bonuses = { }, { }, 0, 0
 	for node in pairs(original) do
+		local key = minor[node]
 		if travel[node] then
 			initial = initial + 1
+		elseif key then
+			counts[key] = (counts[key] or 0) + 1
+			bonuses = bonuses + 1
 		else
-			required[node] = true
-			count = count + 1
+			locked[node] = true
 		end
 	end
 	if initial == 0 then return end
+	local nodes = sorted(links)
 	local best, cost, changes = original, initial, 0
-	local function consider(taken)
-		if taken then
-			local price, edits = prune(root, taken, required, count, travel, links)
-			if price < cost or price == cost and edits < changes then
-				best, cost, changes = taken, price, edits
-			end
-		end
-		checkpoint()
+	local function preferExisting(a, b)
+		if travel[a] ~= travel[b] then return not travel[a] end
+		if original[a] ~= original[b] then return original[a] == true end
+		return a.id < b.id
 	end
-	local baseline = { }
-	for node in pairs(original) do baseline[node] = true end
-	consider(baseline)
-	local ordered = sorted(links)
-	repeat
-		local previous = cost
-		-- Try different starting clusters and shared junctions. This can
-		-- replace several whole branches in one pass, without a swap radius.
-		for _, node in ipairs(ordered) do
-			if required[node] or travel[node] and #links[node] >= 3 then
-				consider(connect(node, required, count, travel, links, initial))
-			end
-		end
-		if cost == 0 then break end
-		local counts, unused = { }, { }
-		for node in pairs(required) do
-			local key = minor[node]
-			if key then counts[key] = (counts[key] or 0) + 1 end
-		end
-		for node in pairs(links) do
-			if minor[node] and not required[node] then unused[node] = true end
-		end
-		local old = chains(required, minor, links, counts, checkpoint)
-		local alternatives = chains(unused, minor, links, counts, checkpoint)
-		local groups = { }
-		for key in pairs(old) do
-			if alternatives[key] then groups[#groups + 1] = key end
-		end
-		table.sort(groups)
-		for _, group in ipairs(groups) do
-			for _, remove in ipairs(old[group]) do
-				for _, node in ipairs(remove) do required[node] = nil end
-				for _, add in ipairs(alternatives[group]) do
-					for _, node in ipairs(add) do required[node] = true end
-					consider(connect(root, required, count, travel, links, initial))
-					consider(connect(add[1], required, count, travel, links, initial))
-					for _, node in ipairs(add) do required[node] = nil end
+
+	-- Branch and bound. Minimise travel first, then minimise the number of
+	-- new allocations. The original tree wins every tie at its current cost.
+	local function search(chosen, blocked)
+		local required, paid, added, missing, limit, changed
+		repeat
+			checkpoint()
+			required, paid, added, missing = { }, 0, 0, bonuses
+			local need = copyTable(counts, true)
+			for _, node in ipairs(nodes) do
+				if chosen[node] then
+					required[#required + 1] = node
+					if not original[node] then added = added + 1 end
+					if travel[node] then
+						paid = paid + 1
+					elseif minor[node] then
+						local key = minor[node]
+						need[key] = need[key] - 1
+						if need[key] < 0 then return end
+						missing = missing - 1
+					end
 				end
-				for _, node in ipairs(remove) do required[node] = true end
 			end
+			limit = cost + (added < changes and 1 or 0)
+			if paid >= limit then return end
+			for _, node in ipairs(nodes) do
+				if not chosen[node] and (need[minor[node]] == 0 or travel[node] and paid + 1 >= limit) then
+					blocked[node] = true
+				end
+			end
+			local forced, reachable = junctions(root, links, blocked, chosen)
+			for _, node in ipairs(required) do if not reachable[node] then return end end
+
+			-- At equal cost we must replace every unreachable original node
+			-- beyond the points saved. Use this to rule out unnecessary edits.
+			local replacements = cost - initial
+			for node in pairs(original) do
+				if not reachable[node] then replacements = replacements + 1 end
+			end
+			if replacements >= changes then limit = cost end
+			if paid >= limit then return end
+
+			-- All reachable copies of a bonus are mandatory if just enough remain.
+			local available = { }
+			for node in pairs(reachable) do
+				local key = minor[node]
+				if key and not chosen[node] then available[key] = (available[key] or 0) + 1 end
+			end
+			for key, count in pairs(need) do
+				if (available[key] or 0) < count then return end
+			end
+			changed = false
+			for node in pairs(reachable) do
+				local key = minor[node]
+				if not chosen[node] and (forced[node] or key and need[key] == available[key]) then
+					chosen[node] = true
+					changed = true
+				end
+			end
+		until not changed
+
+		local extra, choices, free = lowerBound(root, links, travel, chosen, blocked, required, limit - paid, checkpoint)
+		if paid + extra >= limit then return end
+		if extra > 0 and excludeDistant(root, links, travel, chosen, blocked, free, limit - paid - extra) then
+			return search(chosen, blocked)
 		end
-		for node in pairs(links) do required[node] = best[node] and not travel[node] or nil end
-	until cost == previous or cost == 0
+		choices = choices or nextChoices(links, chosen, blocked, required, missing)
+		if not choices then
+			best, cost, changes = chosen, paid, added
+			return
+		end
+
+		-- Every completion needs at least one of these nodes. Partition by
+		-- the first one it uses, without restricting how many others it takes.
+		table.sort(choices, preferExisting)
+		for _, node in ipairs(choices) do
+			local branch = copyTable(chosen, true)
+			branch[node] = true
+			search(branch, copyTable(blocked, true))
+			if paid + extra > cost or paid + extra == cost and added >= changes then return end
+			blocked[node] = true
+		end
+	end
+
+	search(locked, { })
 	if cost == initial then return end
 	local add, remove = { }, { }
 	for node in pairs(original) do if not best[node] then remove[node] = true end end

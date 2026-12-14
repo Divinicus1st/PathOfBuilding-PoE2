@@ -695,6 +695,11 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 		end
 	end
 
+	local travel = build.treeTab.travel and build.treeTab.travel.plan
+	if travel then
+		-- A hover preview would mix a second route into the proposed changes.
+		hoverPath, hoverDep = nil, nil
+	end
 	local function nodeIsHoverPathEndpoint(node)
 		if node == hoverNode or hoverPath[node] then
 			return true
@@ -735,12 +740,22 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 	local brightRed = colorCodes.HIGHLIGHT
 	local brightGreen = "^x00FF00"
 	local white = "^xFFFFFF"
+	local function onNewRoute(node)
+		return travel.add[node] or (node.alloc and not travel.remove[node])
+	end
 	local function renderConnector(connector)
 		local node1, node2 = spec.nodes[connector.nodeId1], spec.nodes[connector.nodeId2]
 		connector.colour = white
 		local state = getState(node1, node2)
 		local baseState = state
-		if self.compareSpec then
+		if travel then
+			-- Reuse the comparison colours, including links to unchanged endpoints.
+			if travel.remove[node1] or travel.remove[node2] then
+				baseState = "Normal"
+			elseif onNewRoute(node1) and onNewRoute(node2) and (travel.add[node1] or travel.add[node2]) then
+				baseState = "Active"
+			end
+		elseif self.compareSpec then
 			local cNode1, cNode2 = self.compareSpec.nodes[connector.nodeId1], self.compareSpec.nodes[connector.nodeId2]
 			if cNode1 and cNode2 then
 				baseState = getState(cNode1,cNode2)
@@ -947,7 +962,6 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 
 	-- Draw the nodes
 	local bestNodes = build.calcsTab.best and build.calcsTab.best.nodes
-	local travel = build.treeTab.travel and build.treeTab.travel.plan
 	local halfGray = "^x808080"
 	for nodeId, node in pairs(spec.nodes) do
 		if node.variantRequirement and not spec:IsNodeVariantVisible(node) then
