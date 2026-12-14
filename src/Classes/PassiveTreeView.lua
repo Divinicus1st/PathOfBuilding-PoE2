@@ -947,6 +947,7 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 
 	-- Draw the nodes
 	local bestNodes = build.calcsTab.best and build.calcsTab.best.nodes
+	local travel = build.treeTab.travel and build.treeTab.travel.plan
 	local halfGray = "^x808080"
 	for nodeId, node in pairs(spec.nodes) do
 		if node.variantRequirement and not spec:IsNodeVariantVisible(node) then
@@ -1024,7 +1025,12 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 		local scrX, scrY = treeToScreen(node.x, node.y)
 
 		-- Determine color for the base artwork
-		if self.showHeatMap then
+		local change = travel and (travel.add[node] or travel.remove[node])
+		if change then
+			if travel.add[node] then SetDrawColor(0, 1, 0) else SetDrawColor(1, 0, 0) end
+		elseif travel then
+			if isAlloc then SetDrawColor(1, 1, 1) else SetDrawColor(0.23, 0.23, 0.23) end
+		elseif self.showHeatMap then
 			if not isAlloc and node.type ~= "ClassStart" and node.type ~= "AscendClassStart" then
 				if bestNodes and bestNodes[node] then
 					SetDrawColor(0, 1, 0)
@@ -1105,7 +1111,7 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 				self:DrawAsset(base, scrX, scrY, scale)
 			else
 
-				local shouldFadeOut = not self.showHeatMap
+				local shouldFadeOut = not travel and not self.showHeatMap
 					and not launch.devModeAlt
 					and not node.alloc
 					and not (node.name == hoverNode?.name)
@@ -1127,7 +1133,7 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 			end
 			-- Draw overlay
 			if node.type ~= "ClassStart" and node.type ~= "AscendClassStart" then
-				if hoverNode and hoverNode ~= node then
+				if not travel and hoverNode and hoverNode ~= node then
 					-- Mouse is hovering over a different node
 					if hoverDep and hoverDep[node] and hoverNode.id == 5571 and not hoverNode.alloc then
 						SetDrawColor(0, 1, 0)
