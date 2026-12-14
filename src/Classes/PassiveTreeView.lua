@@ -302,7 +302,8 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 		-- Cursor is over the tree, check if it is over a node
 		local curTreeX, curTreeY = screenToTree(cursorX, cursorY)
 		for nodeId, node in pairs(spec.nodes) do
-			if node.rsq and node.group and not node.isProxy and not node.group.isProxy and not node.isAscendancyStart then
+			if node.rsq and node.group and not node.isProxy and not node.group.isProxy and not node.isAscendancyStart
+				and (not node.variantRequirement or spec:IsNodeVariantVisible(node)) then
 				-- Node has a defined size (i.e. has artwork)
 				local vX = curTreeX - node.x
 				local vY = curTreeY - node.y
@@ -804,12 +805,16 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 			and vpMinY <= connector.maxY and connector.minY <= vpMaxY then
 			local node1 = spec.nodes[connector.nodeId1]
 			local node2 = spec.nodes[connector.nodeId2]
+			if (node1.variantRequirement and not spec:IsNodeVariantVisible(node1)) or (node2.variantRequirement and not spec:IsNodeVariantVisible(node2)) then
+				goto continueConnector
+			end
 			if not node1.unlockConstraint and not node2.unlockConstraint then
 				renderConnector(connector)
 			elseif self:checkUnlockConstraints(build, node1) and self:checkUnlockConstraints(build, node2) then
 				renderConnector(connector)
 			end
 		end
+		::continueConnector::
 	end
 
 	for _, subGraph in pairs(spec.subGraphs) do
@@ -877,12 +882,11 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 
 		local function prepSearch(search)
 			search = search:lower()
-			--gsub("([%[%]%%])", "%%%1")
 			local searchWords = {}
-			for matchstring, v in search:gmatch('"([^"]*)"') do
-				searchWords[#searchWords+1] = matchstring
-				search = search:gsub('"'..matchstring:gsub("([%(%)])", "%%%1")..'"', "")
-			end
+			search = search:gsub('"([^"]*)"', function(phrase)
+				searchWords[#searchWords+1] = phrase
+				return " "
+			end)
 			for matchstring, v in search:gmatch("(%S*)") do
 				if matchstring:match("%S") ~= nil then
 					searchWords[#searchWords+1] = matchstring
@@ -945,6 +949,9 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 	local bestNodes = build.calcsTab.best and build.calcsTab.best.nodes
 	local halfGray = "^x808080"
 	for nodeId, node in pairs(spec.nodes) do
+		if node.variantRequirement and not spec:IsNodeVariantVisible(node) then
+			goto continueNode
+		end
 		-- Determine the base and overlay images for this node based on type and state
 		local compareNode = self.compareSpec and self.compareSpec.nodes[nodeId] or nil
 
@@ -1034,8 +1041,8 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 					end
 				else
 					-- Calculate color based on DPS and defensive powers
-					local offence = m_max(node.power.offence or 0, 0)
-					local defence = m_max(node.power.defence or 0, 0)
+					local offence = m_max(node.power.heatMapOffence or 0, 0)
+					local defence = m_max(node.power.heatMapDefence or 0, 0)
 					local dpsCol = (offence / build.calcsTab.powerMax.offence * 1.5) ^ 0.5
 					local defCol = (defence / build.calcsTab.powerMax.defence * 1.5) ^ 0.5
 					local mixCol = (m_max(dpsCol - 0.5, 0) + m_max(defCol - 0.5, 0)) / 2
@@ -1266,6 +1273,7 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 					viewPort)
 			end
 		end
+		::continueNode::
 	end
 
 	-- Draw ring overlays for jewel sockets
@@ -1539,7 +1547,7 @@ function PassiveTreeViewClass:DoesNodeMatchSearchParams(build, node)
 		return
 	end
 
-	if node.unlockConstraint and not self:checkUnlockConstraints(build, node) then
+	if node.unlockConstraint and not self:checkUnlockConstraints(build, node) or node.variantRequirement and not build.spec:IsNodeVariantVisible(node) then
 		return
 	end
 
@@ -1773,8 +1781,19 @@ function PassiveTreeViewClass:AddNodeTooltip(tooltip, node, build, incSmallPassi
 		tooltip:AddSeparator(14)
 	end
 
+	local showedVariantHeader = false
 	local function addModInfoToTooltip(node, i, line, localIncEffect)
-		if node.mods[i] then
+		if node.mods[i] and node.mods[i].isVariantName then
+			tooltip:AddSeparator(14)
+			if not showedVariantHeader then
+				tooltip:AddLine(14, "^7Available node options are:")
+				tooltip:AddLine(6, "")
+				showedVariantHeader = true
+			end
+			if line ~= node.dn then
+				tooltip:AddLine(fontSizeBig, "^xF8E6CA" .. line, "FONTIN")
+			end
+		elseif node.mods[i] then
 			if launch.devModeAlt and node.mods[i].list then
 				-- Modifier debugging info
 				local modStr
@@ -2218,7 +2237,7 @@ function PassiveTreeViewClass:checkUnlockConstraints(build, node)
 	end
 	if node.unlockConstraint then
 			for _, nodeId in ipairs(node.unlockConstraint.nodes) do
-				if nodeId and not build.spec.nodes[nodeId].alloc then
+				if nodeId and not build.spec.nodes[nodeId]?.alloc then
 					return false
 				end
 			end

@@ -39,7 +39,7 @@ function CalcsTabClass:CalcsTab(build)
 	self.colWidth = 230
 	self.sectionList = { }
 
-	self.controls.search = new("EditControl"):EditControl({ "TOPLEFT", self, "TOPLEFT" }, { 4, 5, 260, 20 }, "", "Search", "%c", 100, nil, nil, nil, true)
+	self.controls.search = new("EditControl"):EditControl({ "TOPLEFT", self, "TOPLEFT" }, { 4, 5, 260, 20 }, "", "Search", nil, 100, nil, nil, nil, true)
 	t_insert(self.controls, self.controls.search)
 
 	-- Special section for skill/mode selection
@@ -578,6 +578,14 @@ function CalcsTabClass:BuildPower()
 	end
 end
 
+local function pathNodeSet(path)
+	local nodes = { }
+	for _, node in ipairs(path) do
+		nodes[node] = true
+	end
+	return nodes
+end
+
 -- Nodes with the same modKey can still calculate differently: radius jewels only apply to the nodes
 -- in their radius, small, notable and ascendancy passives are scaled separately, and weapon set nodes add a condition
 local function powerCacheKey(env, node)
@@ -588,14 +596,6 @@ local function powerCacheKey(env, node)
 		end
 	end
 	return key
-end
-
-local function pathNodeSet(path)
-	local nodes = { }
-	for _, node in ipairs(path) do
-		nodes[node] = true
-	end
-	return nodes
 end
 
 function CalcsTabClass:GetPowerCalculator()
@@ -616,8 +616,8 @@ function CalcsTabClass:GetPowerCalculator()
 end
 
 function CalcsTabClass:GetBestPointBudget()
-	local remaining = self.build.remainingPassivePoints or 0
-	return math.min(self.nodePowerMaxDepth or remaining, remaining)
+	-- Only All uses the remaining points. Explicit ranges allow planning past the cap.
+	return self.nodePowerMaxDepth or self.build.remainingPassivePoints or 0
 end
 
 -- With All, allocating part of the winning tree shouldn't change which plans
@@ -668,7 +668,7 @@ function CalcsTabClass:BestFromClassStart(budget, calcFunc, score, checkpoint)
 		local key = powerCacheKey(self.mainEnv, node)
 		if not cache[key] then
 			local stat, defence = evaluate({ [node] = true })
-			cache[key] = { singleStat = stat, singleDefence = defence }
+			cache[key] = { singleStat = stat, defence = defence }
 		end
 		node.power = cache[key]
 		checkpoint(share * 0.20 * i / #candidates)
@@ -795,8 +795,8 @@ function CalcsTabClass:PowerBuilder()
 		if self.nodePowerMaxDepth and self.nodePowerMaxDepth < distance then
 			break
 		end
-		for _, node in pairs(nodes) do
-			if not node.alloc then
+		for nodeId, node in pairs(nodes) do
+			if not node.alloc and node.modKey ~= "" and not self.mainEnv.grantedPassives[nodeId] and not (distance == 1000 and node.ascendancyName) then
 				local key = powerCacheKey(self.mainEnv, node)
 				if not cache[key] then
 					cache[key] = calcFunc({ addNodes = { [node] = true } })
@@ -823,22 +823,22 @@ function CalcsTabClass:PowerBuilder()
 						end
 					end
 				elseif not self.powerStat or not self.powerStat.ignoreForNodes then
-					local offence, defence = self:CalculateCombinedOffDefStat(output, calcBase)
-					-- The optimiser counts each passive once, independently of the heat map scale.
-					node.power.singleStat, node.power.singleDefence = offence, defence
+					node.power.offence, node.power.defence = self:CalculateCombinedOffDefStat(output, calcBase)
+					node.power.singleStat = node.power.offence
+					local offence, defence = node.power.offence, node.power.defence
 					if path and (offence > 0 or defence > 0) then
 						local pathOutput = calcFunc({ addNodes = pathNodeSet(path) })
 						local pathOffence, pathDefence = self:CalculateCombinedOffDefStat(pathOutput, calcBase)
 						offence = offence > 0 and pathOffence / #path or 0
 						defence = defence > 0 and pathDefence / #path or 0
 					end
-					node.power.offence, node.power.defence = offence, defence
+					node.power.heatMapOffence, node.power.heatMapDefence = offence, defence
 					if node.path and not node.ascendancyName then
-						newPowerMax.offence = m_max(newPowerMax.offence, node.power.offence)
-						newPowerMax.defence = m_max(newPowerMax.defence, node.power.defence)
+						newPowerMax.offence = m_max(newPowerMax.offence, offence)
+						newPowerMax.defence = m_max(newPowerMax.defence, defence)
 					end
 				end
-			else
+			elseif node.alloc and node.modKey ~= "" and not self.mainEnv.grantedPassives[nodeId] then
 				local key = powerCacheKey(self.mainEnv, node).."_remove"
 				if not cache[key] then
 					cache[key] = calcFunc({ removeNodes = { [node] = true } }, useFullDPS)

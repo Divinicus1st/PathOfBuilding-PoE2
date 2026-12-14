@@ -1,7 +1,27 @@
 -- Path of Building
 --
 -- Suggest a connected set of passives without changing the active spec.
--- Scores are ordered lexicographically: no amount of defence outweighs a DPS gain.
+-- The function at the end of this file runs the search. Each plan contains
+-- only new passives. Existing allocations stay fixed throughout the search.
+--
+-- 1. getBranches builds a tree from PoB's shortest paths to reachable nodes.
+-- 2. makePlans splits the budget among branches, counting shared travel nodes
+--    once. It uses individual node values to shortlist plans at each cost.
+-- 3. evaluate asks PoB to score each shortlisted plan as a whole. Two nodes
+--    can be worth more together than their individual scores suggest.
+-- 4. reroute looks for better connections through other selected branches
+--    using links that the original shortest paths may have missed.
+-- 5. refine spends spare points and tries single-node swaps. refill then tries
+--    a small group of changes that can include some of the refunded nodes.
+-- 6. exchange tries replacements from one point up to the full budget. It
+--    can replace one branch with two that only improve the score together.
+-- 7. After a successful exchange, refine the winner and search again until
+--    another pass finds no improvement or there are no alternatives left.
+--
+-- The search is heuristic. A strong combination can miss the shortlist
+-- when the individual node values underestimate its effect.
+
+-- For Offence/Defence, compare Combined DPS first and use defence to break ties.
 -- For a single selected stat the secondary score is always zero.
 local function better(score, defence, other)
 	return score > other.score or score == other.score and defence > other.defence
@@ -243,6 +263,8 @@ end
 
 local function refine(best, budget, eligible, roots, evaluate, checkpoint, from, to)
 	local nodes = best.nodes
+	-- Each successful swap requires another scan of the removable nodes.
+	-- Bound that work per call. Larger branch exchanges have their own pass.
 	local swapLimit = 8
 	local swaps, progress = 0, from
 	-- A removal can create another round of additions. Re-estimate the work
@@ -320,7 +342,8 @@ local function reconsider(best, previous, budget, eligible, roots, evaluate)
 end
 
 local function planLimit(budget)
-	-- Spread roughly the same number of full calculations over the point costs.
+	-- Aim for about 480 candidates across all costs. Keep a few alternatives
+	-- per cost on large trees and cap the work per branch on small budgets.
 	return math.max(4, math.min(24, math.floor(480 / budget)))
 end
 
@@ -333,7 +356,7 @@ local function makePlans(spec, children, budget, checkpoint, powers, width)
 		local plans = { }
 		local cost = node == spec and 0 or 1
 		local power = powers and powers[node] or node.power or { }
-		plans[cost] = { { node = node ~= spec and node or nil, score = power.singleStat or 0, defence = power.singleDefence or 0 } }
+		plans[cost] = { { node = node ~= spec and node or nil, score = power.singleStat or 0, defence = power.defence or 0 } }
 		for _, child in ipairs(children[node] or { }) do
 			if points <= cost then
 				break
@@ -372,7 +395,7 @@ local function workerPlans(points, width, input)
 		index = index + 1
 		children[parent] = children[parent] or { }
 		table.insert(children[parent], index)
-		powers[index] = { singleStat = assert(tonumber(score)), singleDefence = assert(tonumber(defence)) }
+		powers[index] = { singleStat = assert(tonumber(score)), defence = assert(tonumber(defence)) }
 	end
 	local plans = makePlans(0, children, points, function() end, powers, width)
 	local indices = { }
@@ -400,7 +423,7 @@ local function startWorker(job, spec, powers)
 		indices[node] = i
 		local power = powers[node]
 		-- 17 significant digits round-trip a double without changing ties.
-		power.text = power.text or string.format(" %.17g %.17g\n", power.singleStat, power.singleDefence)
+		power.text = power.text or string.format(" %.17g %.17g\n", power.singleStat, power.defence)
 		input[i] = indices[job.parents[node]] .. power.text
 	end
 	local path = GetScriptPath() .. "/Modules/BestPassives.lua"
@@ -417,6 +440,8 @@ local function readWorker(job)
 	if not result then
 		return
 	end
+	-- After two seconds, let planBatch recompute the job locally so a stalled
+	-- worker cannot block the search or cause a candidate to be skipped.
 	while launch.subScripts[result.id] and GetTime() - result.start < 2000 do
 		coroutine.yield()
 	end
@@ -436,15 +461,16 @@ local function readWorker(job)
 	end
 end
 
--- A batch ends before the next calculator call. Plan the last job locally
--- while other cores work, then score all plans in the original order.
+-- Only independent calls to makePlans run in parallel. Score the returned
+-- plans in submission order so worker timing cannot affect how ties are resolved.
+-- Flush pending plans before the next calculator call on the main thread.
 local function planBatch(spec, powers, report)
 	local threads = tonumber(os.getenv("NUMBER_OF_PROCESSORS")) or 1
 	if threads < 2 or not coroutine.running() or not LaunchSubScript or not launch or not launch.subScripts
 		or not launch.RegisterSubScript or not GetScriptPath or GetScriptPath() == "" then
 		return
 	end
-	-- Keep the main thread busy with one job and limit temporary Lua states.
+	-- One job runs locally, leaving at most three temporary Lua states per batch.
 	local size, pending = math.min(4, threads), { }
 	return function(job)
 		if job then
@@ -546,7 +572,7 @@ local function retainedPlans(best, spec, roots, evaluate, report)
 		local parent = parents[node] or spec
 		children[parent] = children[parent] or { }
 		table.insert(children[parent], node)
-		powers[node] = { singleStat = 0, singleDefence = 0 }
+		powers[node] = { singleStat = 0, defence = 0 }
 	end
 	local function cut(nodes, node)
 		nodes[node] = nil
@@ -561,10 +587,10 @@ local function retainedPlans(best, spec, roots, evaluate, report)
 		local loss, lostDefence = best.score - score, best.defence - defence
 		local power, parent = powers[node], powers[parents[node]]
 		power.singleStat = power.singleStat + loss
-		power.singleDefence = power.singleDefence + lostDefence
+		power.defence = power.defence + lostDefence
 		if parent then
 			parent.singleStat = parent.singleStat - loss
-			parent.singleDefence = parent.singleDefence - lostDefence
+			parent.defence = parent.defence - lostDefence
 		end
 		report(0.25 * i / best.count)
 	end
@@ -635,18 +661,18 @@ local function tryBranches(spec, base, original, eligible, roots, points, powers
 			while parent ~= spec do
 				nodes[parent] = true
 				before = before + powers[parent].singleStat
-				defence = defence + powers[parent].singleDefence
+				defence = defence + powers[parent].defence
 				cost = cost + 1
 				parent = parents[parent]
 			end
 			local score, totalDefence = consider(nodes, cost, true)
-			powers[node] = { singleStat = score - before, singleDefence = totalDefence - defence }
+			powers[node] = { singleStat = score - before, defence = totalDefence - defence }
 			report(0.7 * (i / #queue))
 		end
 	end
 	if #queue >= points or localSearch then
-		-- Spend more of the shortlist on small exchanges. Every affordable
-		-- size gets at least one plan, even when replacing an entire tree.
+		-- We repeat the planner for each exchange size. Use a smaller target
+		-- (96 instead of 480) but keep at least one slot even for large swaps.
 		local width = math.max(1, math.min(planLimit(points), math.floor(96 / points)))
 		local function plan()
 			return makePlans(spec, children, points, function(done)
@@ -664,6 +690,7 @@ local function tryBranches(spec, base, original, eligible, roots, points, powers
 				end
 			end
 		end
+		-- For small queues, avoid the cost of serialising the tree for a worker.
 		if batch and not localSearch and #queue >= 512 then
 			batch({ points = points, width = width, queue = queue, parents = parents,
 				base = base.nodes, plan = plan, score = score, consider = consider })
@@ -749,16 +776,21 @@ local function cachedEvaluator(evaluate)
 end
 
 return function(spec, granted, budget, evaluate, checkpoint, previous, reference)
+	local children, parents, total = getBranches(spec, granted, budget)
+	-- A custom range can exceed the number of reachable passives.
+	budget = math.min(budget, total)
 	if budget <= 0 then
 		return { }, 0
 	end
-	local children, parents, total = getBranches(spec, granted, budget)
 	evaluate = cachedEvaluator(evaluate)
+	-- Track a second starting plan using only the top 12 or 4 estimates per
+	-- cost. Refining a different starting point can lead to a better result.
 	local shortlist = budget <= 15 and 12 or 4
 	local limit = planLimit(budget)
-	-- Large budgets spend most of their time evaluating neighbours during
-	-- refinement. Small ones spend more time scoring the initial shortlist.
+	-- The phase boundaries below only control the progress bar. Refinement
+	-- accounts for a larger share of the work as the budget grows.
 	local planEnd = math.min(0.10, budget / 1000)
+	-- Only the initial refill uses four points. Later exchanges can use the full budget.
 	local localPoints = 4
 	local searchEnd = budget > 1 and (reference and 0.85 or 0.33) or 1
 	local refineEnd = budget > localPoints and 0.75 * searchEnd or searchEnd
@@ -797,6 +829,7 @@ return function(spec, granted, budget, evaluate, checkpoint, previous, reference
 		end
 		local function tryRoutes(start)
 			local changed = false
+			-- A new connection can expose another shortcut. Limit each round to four scans.
 			for pass = 0, 3 do
 				if not reroute(plan, spec, links, evaluate, report, start + 0.005 * pass) then
 					break
@@ -832,7 +865,9 @@ return function(spec, granted, budget, evaluate, checkpoint, previous, reference
 	end) then
 		refine(best, budget, parents, roots, evaluate, checkpoint, 0.96 * searchEnd, searchEnd)
 	end
-	-- A compatible class-start plan has already had the full search.
+	-- In All mode, CalcsTab can supply a full search from the class start.
+	-- Reuse it if the remaining nodes score higher on the current build, or
+	-- tie at the same cost. That plan has already gone through exchange.
 	if reference and reconsider(best, reference, budget, parents, roots, evaluate) then
 		return best.nodes, best.count
 	end
