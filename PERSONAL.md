@@ -14,6 +14,10 @@ The search avoids excluded nodes even as travel points. It can reach a destinati
 
 Select **Increased Skill Effect Duration** under **Show Node Power**. The selected control and Power Report use **Inc. Duration %**. The value is the sum of increases and reductions to skill effect duration for the selected skill, in percentage points. For example, taking an 8% increase and a 4% reduction adds 4 percentage points. The stat works with **Per Point**, **Show Power Report** and **Show Best**.
 
+### Skill Duration
+
+For skills with a duration, the sidebar shows **Skill Duration** in seconds above the attack or cast rate. It uses the same primary duration as **Calcs**. Comparison tooltips show changes in seconds and percent, including the per-point change for a path.
+
 ### Blessing of the Moon
 
 Set **Calcs → View Skill Details → Enemies Frozen (8s)** to the number of different enemies you froze in the last eight seconds. This shares a value with **Configuration → When In Combat** and works before you allocate the passive. In combat, each enemy adds 8% increased Skill Effect Duration, up to 40% at five enemies. Leave it blank for zero.

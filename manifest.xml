@@ -1344,7 +1344,7 @@
 	<File name="LaunchServer.lua" part="program" sha1="bd098fdbdef8765435c35c3aceff2fcf12bd6051" />
 	<File name="Modules/BestPassives.lua" part="program" sha1="d5baa94c36bde229e3d93fda6a7101ea7930a44c" />
 	<File name="Modules/Build.lua" part="program" sha1="c9b72320c284bbf99322e252782235f229b90267" />
-	<File name="Modules/BuildDisplayStats.lua" part="program" sha1="62c2c4b23c6fc65b75dfb65e72c7c66d8f53cd31" />
+	<File name="Modules/BuildDisplayStats.lua" part="program" sha1="05abce7d74082daa2463cf604b558c0125de0179" />
 	<File name="Modules/BuildExportPoE2.lua" part="program" sha1="8c159ce5bc35b45910ad156995519c6f54e57ec2" />
 	<File name="Modules/BuildList.lua" part="program" sha1="e6f368d53248431724420bd86d7b9eede4773c79" />
 	<File name="Modules/BuildListHelpers.lua" part="program" sha1="cd13794813cbcda8f4d16c6826307a115dab39ab" />
