@@ -1,8 +1,8 @@
 # Windows updater for an existing private fork installation. Close PoB2 first.
 [CmdletBinding()]
 param(
-    [ValidateSet('optimize-tree','show-best','node-power-per-point')]
-    [string]$Branch = 'optimize-tree',
+    [ValidateSet('personal','optimize-tree','show-best','node-power-per-point')]
+    [string]$Branch = 'personal',
     [string]$InstallPath = (Join-Path $env:APPDATA 'Path of Building Community (PoE2) - My Fork')
 )
 $ErrorActionPreference = 'Stop'
@@ -25,6 +25,10 @@ if ($old.PoBVersion.Version.number -notin @('0.25.0','0.26.0')) {
 $oldFiles = @{}
 foreach ($item in $old.PoBVersion.File) { $oldFiles[$item.name] = $item.sha1 }
 switch ($Branch) {
+    'personal' {
+        $revision = '97b6b0faed887ba783fcba1c8fa650110c0b1847'
+        $digest = '85c922656dc0296b785e7595a2891f5e7067b4efe317380a2c72e00ed99cb568'
+    }
     'optimize-tree' {
         $revision = '3ede7ee866619e4ffdd39e1b22ecf8f0e249998b'
         $digest = '8041c402cc0bd35e6483a8a2172558eecb3f67c5bbba4dfe551947782a50adcd'
@@ -137,7 +141,7 @@ try {
             $relative = if ($item.part -eq 'default') { $name } else { "src/$name" }
             $target = if ($sourceLayout) { Join-Path $root $relative } else { Join-Path $root $name }
             if (Test-Path -LiteralPath $target -PathType Leaf) {
-                if ($oldFiles[$name] -eq $item.sha1 -and $name -notmatch '^(Classes/(CalcsTab|TreeTab|PassiveSpec|PassiveTreeView)|Modules/(Build|BestPassives|OptimizeTree))\.lua$') { continue }
+                if ($oldFiles[$name] -eq $item.sha1 -and $name -notmatch '^(Classes/(CalcsTab|TreeTab|PassiveSpec|PassiveTreeView|DropDownControl|PowerReportListControl)|Modules/(Build|BestPassives|OptimizeTree|CalcOffence|Data))\.lua$') { continue }
                 $current = Get-PoBFileDigest $target
                 if ($current -eq $item.sha1) { continue }
                 if ($current -ne $oldFiles[$name] -and $current -notin $patchHashes) {
