@@ -1,0 +1,27 @@
+# Personal changes
+
+The `personal` branch builds on `optimize-tree`. The fork's `master` tracks the community release. Check it against the upstream `master` when an update is requested.
+
+## Personal additions
+
+### Show Best exclusions
+
+With **Show Node Power** and **Show Best** active, right-click an unallocated passive to turn it red and restart the search. Right-click it again to allow it. You can exclude several passives, including **Mind Over Matter** and **Chaos Inoculation**.
+
+The search avoids excluded nodes even as travel points. It can reach a destination by another route if the budget allows. Exclusions stay active when you change the stat, range or **Per Point** setting. They clear when you end Show Best, apply a suggestion or switch trees. They are never saved in the build. **Shift + right-click** still edits a build note.
+
+### Increased Skill Effect Duration
+
+Select **Increased Skill Effect Duration** under **Show Node Power**. The selected control and Power Report use **Inc. Duration %**. The value is the sum of increases and reductions to skill effect duration for the selected skill, in percentage points. For example, taking an 8% increase and a 4% reduction adds 4 percentage points. The stat works with **Per Point**, **Show Power Report** and **Show Best**.
+
+## Inherited tree tools
+
+| Tool | What it does |
+| --- | --- |
+| Per Point | Colours passives by the average gain along the path needed to reach them. |
+| Show Best / Allocate Best | Suggests a connected group of passives in green and lets you allocate it in one step. |
+| Optimize tree / Apply | Previews shorter routes in green and refunds in red. Keeps major passives and minor bonuses. Refunding travel nodes can cost attributes. |
+
+## Updating on Windows
+
+Close PoB2 and run [Update-PoB2.ps1](Update-PoB2.ps1) from this branch. It defaults to `personal` and the folder `%APPDATA%\Path of Building Community (PoE2) - My Fork`.

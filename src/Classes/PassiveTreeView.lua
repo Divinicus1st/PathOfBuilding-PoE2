@@ -172,6 +172,12 @@ function PassiveTreeViewClass:GetCompareNodeColor(node, compareNode, spec, build
 	return 1, 1, 1
 end
 
+local function canExclude(build, node)
+	return build.calcsTab.best and not node.alloc and not node.ascendancyName and not node.isFreeAllocate
+		and not node.isMultipleChoiceOption and node.type ~= "Mastery" and node.path and #node.path > 0
+		and not build.calcsTab.mainEnv.grantedPassives[node.id]
+end
+
 ---@param build Build
 ---@param viewPort any
 ---@param inputEvents any
@@ -584,6 +590,8 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 					spec.nodeNotes[nodeId] = text
 					build.modFlag = true
 				end)
+			elseif self.showHeatMap and not hotkeyPressed and canExclude(build, hoverNode) then
+				build.calcsTab:ToggleBestExclusion(hoverNode.id)
 			elseif hoverNode.alloc and hoverNode.isMultipleChoiceVariant then
 				build.treeTab:ModifyVariantPopup(hoverNode)
 			elseif hoverNode.alloc and (hoverNode.type == "Socket" or hoverNode.containJewelSocket) then
@@ -961,7 +969,7 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 	end
 
 	-- Draw the nodes
-	local bestNodes = build.calcsTab.best and build.calcsTab.best.nodes
+	local best = build.calcsTab.best
 	local halfGray = "^x808080"
 	for nodeId, node in pairs(spec.nodes) do
 		if node.variantRequirement and not spec:IsNodeVariantVisible(node) then
@@ -1040,18 +1048,22 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 
 		-- Determine color for the base artwork
 		local change = travel and (travel.add[node] or travel.remove[node])
-		if change then
+		local excluded = best and best.excluded and best.excluded[nodeId] and not node.alloc
+		if excluded then
+			SetDrawColor(1, 0, 0)
+		elseif change then
 			if travel.add[node] then SetDrawColor(0, 1, 0) else SetDrawColor(1, 0, 0) end
 		elseif travel then
 			if isAlloc then SetDrawColor(1, 1, 1) else SetDrawColor(0.23, 0.23, 0.23) end
 		elseif self.showHeatMap then
 			if not isAlloc and node.type ~= "ClassStart" and node.type ~= "AscendClassStart" then
-				if bestNodes and bestNodes[node] then
+				if best and best.nodes and best.nodes[node] then
 					SetDrawColor(0, 1, 0)
 				elseif self.heatMapStat and self.heatMapStat.stat then
 					-- Calculate color based on a single stat
 					local stat = m_max(node.power.heatMapStat or 0, 0)
-					local statCol = (stat / build.calcsTab.powerMax.singleStat * 1.5) ^ 0.5
+					local maximum = build.calcsTab.powerMax.singleStat
+					local statCol = maximum > 0 and (stat / maximum * 1.5) ^ 0.5 or 0
 					if main.nodePowerTheme == "RED/BLUE" then
 						SetDrawColor(statCol, 0, 0)
 					elseif main.nodePowerTheme == "RED/GREEN" then
@@ -1147,7 +1159,7 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 			end
 			-- Draw overlay
 			if node.type ~= "ClassStart" and node.type ~= "AscendClassStart" then
-				if not travel and hoverNode and hoverNode ~= node then
+				if not travel and not excluded and hoverNode and hoverNode ~= node then
 					-- Mouse is hovering over a different node
 					if hoverDep and hoverDep[node] and hoverNode.id == 5571 and not hoverNode.alloc then
 						SetDrawColor(0, 1, 0)
@@ -1236,8 +1248,12 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 			-- Draw tooltip
 			SetDrawLayer(nil, 100)
 			local size = m_floor(node.size * scale)
-			if self.tooltip:CheckForUpdate(node, self.showStatDifferences, self.tracePath, launch.devModeAlt, build.outputRevision, build.spec.allocMode) then
+			if self.tooltip:CheckForUpdate(node, self.showStatDifferences, self.tracePath, launch.devModeAlt, build.outputRevision, build.spec.allocMode, best ~= nil, excluded) then
 				self:AddNodeTooltip(self.tooltip, node, build, incSmallPassiveSkillEffect)
+				if canExclude(build, node) then
+					self.tooltip:AddLine(14, excluded and "^1Excluded from Show Best. Right-click to allow again."
+						or colorCodes.TIP.."Right-click to exclude from Show Best.")
+				end
 			end
 			self.tooltip.center = true
 			local ttWidth, ttHeight = self.tooltip:GetDynamicSize(viewPort)

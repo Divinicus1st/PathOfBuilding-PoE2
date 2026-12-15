@@ -1,4 +1,7 @@
 # Path of Building 2 Community
+
+This is the `personal` branch. See [Personal changes](PERSONAL.md) for the extra tree tools and their controls.
+
 ## Welcome to Path of Building 2, an offline build planner for Path of Exile 2!
 
 <p float="middle">
