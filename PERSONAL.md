@@ -6,7 +6,7 @@ The `personal` branch builds on `optimize-tree`. The fork's `master` tracks the 
 
 ### Show Best exclusions
 
-With **Show Node Power** and **Show Best** active, right-click an unallocated passive to turn it red and restart the search. Right-click it again to allow it. You can exclude several passives, including **Mind Over Matter** and **Chaos Inoculation**.
+With **Show Node Power** and **Show Best** active, right-click an unallocated passive to exclude it and restart the search. A red **X** appears over the passive, leaving its power colour visible. Right-click it again to allow it. You can exclude several passives, including **Mind Over Matter** and **Chaos Inoculation**.
 
 The search avoids excluded nodes even as travel points. It can reach a destination by another route if the budget allows. Exclusions stay active when you change the stat, range or **Per Point** setting. They clear when you end Show Best, apply a suggestion or switch trees. They are never saved in the build. **Shift + right-click** still edits a build note.
 

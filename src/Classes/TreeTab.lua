@@ -312,7 +312,8 @@ function TreeTabClass:TreeTab(build)
 		local detail = best and s_format("%d of %d points highlighted in green.", best.count, budget)
 			or s_format("Preview up to %d points in green, including travel nodes.", budget)
 		return detail .. "\n" .. target .. "\nCompares promising combinations without allocating any passives."
-			.. "\nRight-click unallocated nodes to exclude them in red. Right-click again to allow them."
+			.. "\nRight-click an unallocated node to exclude it. A red X marks each exclusion."
+			.. "\nRight-click again to allow it."
 			.. "\nExclusions clear when Show Best ends."
 	end
 

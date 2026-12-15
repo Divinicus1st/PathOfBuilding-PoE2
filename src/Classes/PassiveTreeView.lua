@@ -178,6 +178,11 @@ local function canExclude(build, node)
 		and not build.calcsTab.mainEnv.grantedPassives[node.id]
 end
 
+local function drawCross(x, y, outer, inner)
+	DrawImageQuad(nil, x - outer, y - inner, x - inner, y - outer, x + outer, y + inner, x + inner, y + outer)
+	DrawImageQuad(nil, x + inner, y - outer, x + outer, y - inner, x - inner, y + outer, x - outer, y + inner)
+end
+
 ---@param build Build
 ---@param viewPort any
 ---@param inputEvents any
@@ -1049,9 +1054,7 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 		-- Determine color for the base artwork
 		local change = travel and (travel.add[node] or travel.remove[node])
 		local excluded = best and best.excluded and best.excluded[nodeId] and not node.alloc
-		if excluded then
-			SetDrawColor(1, 0, 0)
-		elseif change then
+		if change then
 			if travel.add[node] then SetDrawColor(0, 1, 0) else SetDrawColor(1, 0, 0) end
 		elseif travel then
 			if isAlloc then SetDrawColor(1, 1, 1) else SetDrawColor(0.23, 0.23, 0.23) end
@@ -1159,7 +1162,7 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 			end
 			-- Draw overlay
 			if node.type ~= "ClassStart" and node.type ~= "AscendClassStart" then
-				if not travel and not excluded and hoverNode and hoverNode ~= node then
+				if not travel and hoverNode and hoverNode ~= node then
 					-- Mouse is hovering over a different node
 					if hoverDep and hoverDep[node] and hoverNode.id == 5571 and not hoverNode.alloc then
 						SetDrawColor(0, 1, 0)
@@ -1243,6 +1246,17 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 				DrawImage(self.highlightRing, scrX - size, scrY - size, size * 2, size * 2)
 			end
 
+		end
+		if excluded and node.size and (base or overlay) then
+			-- Keep the heat map visible. A dark outline separates the X from red offence nodes.
+			local radius = m_max(4, node.size * scale * 0.8)
+			local inner = radius - m_max(1.5, radius * 0.2)
+			SetDrawLayer(nil, 31)
+			SetDrawColor(0, 0, 0)
+			drawCross(scrX, scrY, radius + m_max(1.5, radius * 0.08), inner)
+			SetDrawColor(1, 0.12, 0.12)
+			drawCross(scrX, scrY, radius, inner)
+			SetDrawColor(1, 1, 1)
 		end
 		if node == hoverNode and (not node.unlockConstraint or self:checkUnlockConstraints(build, node)) and (node.type ~= "Socket" or not IsKeyDown("SHIFT")) and not IsKeyDown("CTRL") and not main.popups[1] then
 			-- Draw tooltip
