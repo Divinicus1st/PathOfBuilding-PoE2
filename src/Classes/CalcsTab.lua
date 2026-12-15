@@ -43,6 +43,8 @@ function CalcsTabClass:CalcsTab(build)
 	t_insert(self.controls, self.controls.search)
 
 	-- Special section for skill/mode selection
+	-- Share the configuration value and its change handler with the tree and sidebar.
+	local frozenCount = build.configTab.varControls.multiplierEnemyFrozenPast8s
 	self.socketGroupRow = { label = "Socket Group: Both", { controlName = "mainSocketGroup",
 		control = new("DropDownControl"):DropDownControl(nil, { 0, 0, 300, 16 }, nil, function(index, value)
 			self.input.skill_number = index
@@ -179,6 +181,11 @@ Buffed: Aura and buff skills apply. This is equivalent to standing in your hideo
 In Combat: Charges and combat buffs such as Onslaught will also apply. This will show your character sheet stats in combat.
 Effective DPS: Curses and enemy properties (such as resistances and status conditions) will also apply. This estimates your true DPS.]]) 
 		}, },
+		{ label = "Enemies Frozen (8s)", { controlName = "frozenCount",
+			control = new("EditControl"):EditControl(nil, { 0, 0, 52, 16 }, "", "0", "%D", 7, function(buf)
+				frozenCount:SetText(buf, true)
+			end)
+		}, },
 		{ label = "Aura and Buff Skills", flag = "buffs", textSize = 12, { format = "{output:BuffList}", { breakdown = "SkillBuffs" } }, },
 		{ label = "Combat Buffs", flag = "combat", textSize = 12, { format = "{output:CombatList}" }, },
 		{ label = "Curses and Debuffs", flag = "effective", textSize = 12, { format = "{output:CurseList}", { breakdown = "SkillDebuffs" } }, },
@@ -186,6 +193,9 @@ Effective DPS: Curses and enemy properties (such as resistances and status condi
 		self.build:RefreshSkillSelectControls(section.controls, self.input.skill_number, "Calcs")
 		section.controls.showMinion.state = self.input.showMinion
 		section.controls.mode:SelByValue(self.input.misc_buffMode, "buffMode")
+		if section.controls.frozenCount.buf ~= frozenCount.buf then
+			section.controls.frozenCount:SetText(frozenCount.buf)
+		end
 	end)
 
 	-- Add sections from the CalcSections module

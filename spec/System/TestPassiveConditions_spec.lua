@@ -26,6 +26,24 @@ describe("TestPassiveConditions", function()
 		runCallback("OnFrame")
 	end)
 
+	it("previews Blessing of the Moon using the Calcs count and caps its bonus at 40%", function()
+		local calcs = build.calcsTab
+		local count = calcs.sectionList[1].controls.frozenCount
+		local blessing = build.spec.nodes[48925]
+		local function preview(value)
+			count:SetText(value, true)
+			runCallback("OnFrame")
+			local calc, base = calcs:GetMiscCalculator()
+			local after = calc({ addNodes = { [blessing] = true } })
+			return after.SkillEffectDurationInc - base.SkillEffectDurationInc
+		end
+		assert.are.equal(8, preview("1"))
+		assert.are.equal(24, preview("3"))
+		assert.are.equal(40, preview("5"))
+		assert.are.equal(40, preview("9"))
+		assert.are.equal(0, preview(""))
+	end)
+
 	describe("consumed charge in the past # seconds", function()
 		it("applies Endurance Charge bonuses only when an Endurance Charge can be consumed and caps at 1x", function()
 			recalc([[
