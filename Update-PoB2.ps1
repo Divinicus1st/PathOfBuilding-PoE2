@@ -26,8 +26,8 @@ $oldFiles = @{}
 foreach ($item in $old.PoBVersion.File) { $oldFiles[$item.name] = $item.sha1 }
 switch ($Branch) {
     'personal' {
-        $revision = '353264da8d4bca12d3bccb8bf603d5b9a12ef89c'
-        $digest = '33fffeb53fe0073248196a9e2bc56838c4252d9d232da000c3f15b7aefd5017a'
+        $revision = 'e6119eb29a5a58a519dbc29decf867149962ffb6'
+        $digest = 'b1cccb7212fb65314c6b2683201f36e1c10782cf656162fd573c1dc26687ac84'
     }
     'optimize-tree' {
         $revision = '3ede7ee866619e4ffdd39e1b22ecf8f0e249998b'
@@ -141,7 +141,7 @@ try {
             $relative = if ($item.part -eq 'default') { $name } else { "src/$name" }
             $target = if ($sourceLayout) { Join-Path $root $relative } else { Join-Path $root $name }
             if (Test-Path -LiteralPath $target -PathType Leaf) {
-                if ($oldFiles[$name] -eq $item.sha1 -and $name -notmatch '^(Classes/(CalcsTab|TreeTab|PassiveSpec|PassiveTreeView|DropDownControl|PowerReportListControl)|Modules/(Build|BestPassives|OptimizeTree|CalcOffence|Data))\.lua$') { continue }
+                if ($oldFiles[$name] -eq $item.sha1 -and $name -notmatch '^(Classes/(CalcsTab|TreeTab|PassiveSpec|PassiveTreeView|DropDownControl|PowerReportListControl)|Modules/(Build|BestPassives|OptimizeTree|CalcOffence|Data|ConfigOptions|ModParser)|Data/ModCache)\.lua$') { continue }
                 $current = Get-PoBFileDigest $target
                 if ($current -eq $item.sha1) { continue }
                 if ($current -ne $oldFiles[$name] -and $current -notin $patchHashes) {
