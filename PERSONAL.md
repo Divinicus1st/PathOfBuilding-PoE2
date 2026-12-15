@@ -10,6 +10,10 @@ With **Show Node Power** and **Show Best** active, right-click an unallocated pa
 
 The search avoids excluded nodes even as travel points. It can reach a destination by another route if the budget allows. Exclusions stay active when you change the stat, range or **Per Point** setting. They clear when you end Show Best, apply a suggestion or switch trees. They are never saved in the build. **Shift + right-click** still edits a build note.
 
+### Allocate Best to a weapon set
+
+After **Show Best** finishes, **As Set 1** and **As Set 2** allocate the same green nodes, including travel nodes, as points for that weapon set. **Allocate Best** still spends normal points. Each action can be undone with **Ctrl+Z**. If the preview includes a keystone or jewel socket, right-click it to exclude it before using a set button.
+
 ### Increased Skill Effect Duration
 
 Select **Increased Skill Effect Duration** under **Show Node Power**. The selected control and Power Report use **Inc. Duration %**. The value is the sum of increases and reductions to skill effect duration for the selected skill, in percentage points. For example, taking an 8% increase and a 4% reduction adds 4 percentage points. The stat works with **Per Point**, **Show Power Report** and **Show Best**.

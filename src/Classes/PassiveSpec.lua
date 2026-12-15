@@ -992,6 +992,17 @@ local function isUnallocGlobalNode(node)
 	return not node.alloc and (node.type == "Keystone" or node.type == "Socket" or node.containJewelSocket)
 end
 
+-- A Show Best preview is a set of nodes, not a single path. Never spend
+-- normal points on part of a preview requested for one weapon set.
+function PassiveSpecClass:CanAllocateAsWeaponSet(nodes)
+	for node in pairs(nodes) do
+		if isUnallocGlobalNode(node) or node.ascendancyName then
+			return false
+		end
+	end
+	return true
+end
+
 local function pathHasUnallocGlobalNode(path)
 	for _, pathNode in ipairs(path) do
 		if isUnallocGlobalNode(pathNode) then
@@ -1106,10 +1117,10 @@ function PassiveSpecClass:AllocNode(node, altPath)
 end
 
 -- A clicked destination can change the allocation mode or skip its path.
--- An explicit selection without a destination spends normal points on the listed nodes.
-function PassiveSpecClass:AllocNodes(path, node, attributeChoices)
+-- An explicit selection uses its requested mode without changing the tree's active mode.
+function PassiveSpecClass:AllocNodes(path, node, attributeChoices, selectionMode)
 	self.build.treeTab.viewer.searchStrCached = ""
-	local allocMode = node and not node.ascendancyName and self.allocMode or 0
+	local allocMode = selectionMode or (node and not node.ascendancyName and self.allocMode) or 0
 	if node and #node.intuitiveLeapLikesAffecting > 0 then
 		if node.isMultipleChoiceVariant and not self.hashOverrides[node.id] then
 			self:SwitchVariantNode(node.id, node.options[1].effectId)
