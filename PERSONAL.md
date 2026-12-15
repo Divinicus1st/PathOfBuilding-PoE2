@@ -12,6 +12,8 @@ The search avoids excluded nodes even as travel points. It can reach a destinati
 
 ### Allocate Best to a weapon set
 
+Hover **Allocate Best**, **As Set 1** or **As Set 2** to preview the total changes and the average per point for all green nodes, including travel. The selected stat comes first when it changes. **Offence/Defence** uses **Combined DPS**. Each set button compares the same weapon set before and after the allocation.
+
 After **Show Best** finishes, **As Set 1** and **As Set 2** allocate the same green nodes, including travel nodes, as points for that weapon set. **Allocate Best** still spends normal points. Each action can be undone with **Ctrl+Z**. If the preview includes a keystone or jewel socket, right-click it to exclude it before using a set button.
 
 Undoing a set allocation clears the refunded nodes' weapon set assignments. Their tooltips, node power and Show Best scores work again with either set active.

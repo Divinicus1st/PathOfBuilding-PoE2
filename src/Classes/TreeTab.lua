@@ -348,14 +348,27 @@ function TreeTabClass:TreeTab(build)
 			allocateBest(mode)
 		end)
 		button.enabled = function() return canAllocateBest(mode) end
-		button.tooltipText = function()
-			local best = self.build.calcsTab.best
-			if mode ~= 0 and best and best.nodes and not self.build.spec:CanAllocateAsWeaponSet(best.nodes) then
-				return "Keystones and jewel sockets require normal points.\nRight-click them to exclude them from Show Best."
+		button.tooltipFunc = function(tooltip)
+			local calcs = self.build.calcsTab
+			local best = calcs.best
+			local ready = canAllocateBest(mode)
+			if not tooltip:CheckForUpdate(ready, best and best.nodes, self.build.outputRevision, self.build.spec.attributeIndex, calcs.powerStat) then
+				return
 			end
-			local points = mode == 0 and "normal passive points" or "Weapon Set " .. mode .. " points"
-			return "Allocate the green Show Best nodes with " .. points .. ".\n"
-				.. "Attribute nodes use your last choice, or Strength by default.\nPress Ctrl+Z to undo the whole allocation."
+			if mode ~= 0 and best and best.nodes and not self.build.spec:CanAllocateAsWeaponSet(best.nodes) then
+				tooltip:AddLine(14, "Keystones and jewel sockets require normal points.\nRight-click them to exclude them from Show Best.")
+				return
+			end
+			local kind = mode == 0 and "normal passive" or "Weapon Set " .. mode
+			if ready then
+				local header = s_format("^7Changes for %d %s point%s", best.count, kind, best.count == 1 and "" or "s")
+				self:AddBestAllocationPreview(tooltip, best, mode, header)
+				tooltip:AddSeparator(10)
+			else
+				tooltip:AddLine(14, "Allocate the green Show Best nodes with " .. kind .. " points.")
+			end
+			tooltip:AddLine(14, "^8Attribute nodes use your last choice, or Strength by default.")
+			tooltip:AddLine(14, colorCodes.TIP.."Press Ctrl+Z to undo the whole allocation.")
 		end
 		return button
 	end
@@ -440,6 +453,32 @@ function TreeTabClass:TreeTab(build)
 	self.jumpToX = 0
 	self.jumpToY = 0
 	return self
+end
+
+function TreeTabClass:AddBestAllocationPreview(tooltip, best, mode, header)
+	local build = self.build
+	local calcs = build.calcsTab
+	local calc, base = calcs:GetMiscCalculator()
+	local override = { addNodes = build.spec:PreviewAllocNodes(best.nodes, mode) }
+	-- Compare both sides with the same equipment. Switching sets must not
+	-- count as a gain from allocating the green nodes.
+	if mode ~= 0 and mode ~= calcs.mainEnv.weaponSet then
+		local group = build.skillsTab.socketGroupList[calcs.mainEnv.mainSocketGroup]
+		if group and group["set"..mode] == false then
+			tooltip:AddLine(14, header)
+			tooltip:AddLine(14, "^8The selected skill is disabled for this weapon set.")
+			return
+		end
+		override.weaponSet = mode
+		base = calc({ weaponSet = mode })
+	end
+	local after = calc(override)
+	local power = calcs.powerStat
+	if not (power and power.stat) then power = { stat = "CombinedDPS", label = "Combined DPS" } end
+	if build:AddStatComparesToTooltip(tooltip, base, after, header, best.count, power) == 0 then
+		tooltip:AddLine(14, header)
+		tooltip:AddLine(14, "^8No changes to displayed stats.")
+	end
 end
 
 -- Refuse stale previews, including changes made while the search was yielding.

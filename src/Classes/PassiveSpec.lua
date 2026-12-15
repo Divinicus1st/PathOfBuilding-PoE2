@@ -2980,7 +2980,7 @@ function PassiveSpecClass:NodeInKeystoneRadius(keystoneNames, nodeId, radiusInde
 	return false
 end
 
-function PassiveSpecClass:SwitchAttributeNode(nodeId, attributeIndex)
+function PassiveSpecClass:CreateAttributeNode(nodeId, attributeIndex)
 	if not self.tree.nodes[nodeId] then --Make sure node exists on current tree
 		return
 	end
@@ -3013,8 +3013,35 @@ function PassiveSpecClass:SwitchAttributeNode(nodeId, attributeIndex)
 
 	self:ReplaceNode(newNode, option)
 	self.tree:ProcessStats(newNode)
-	
-	self.hashOverrides[nodeId] = newNode
+	return newNode
+end
+
+function PassiveSpecClass:SwitchAttributeNode(nodeId, attributeIndex)
+	local newNode = self:CreateAttributeNode(nodeId, attributeIndex)
+	if newNode then
+		self.hashOverrides[nodeId] = newNode
+	end
+end
+
+-- Match the choices made by AllocNodes without editing the tree or its undo history.
+function PassiveSpecClass:PreviewAllocNodes(nodes, mode)
+	local added = { }
+	for node in pairs(nodes) do
+		local preview = setmetatable({ alloc = true, allocMode = mode }, { __index = node })
+		if node.isAttribute then
+			local choice = self:CreateAttributeNode(node.id, self.attributeIndex or 1)
+			if choice then self:ReplaceNode(preview, choice) end
+		elseif node.isMultipleChoiceVariant and not self.hashOverrides[node.id] then
+			self:ReplaceNode(preview, node.options[1])
+		end
+		-- CalcSetup adds weapon set conditions directly to the modifiers.
+		-- Keep the preview's conditions out of the live nodes.
+		local mods = new("ModList"):ModList()
+		mods:CopyList(preview.modList)
+		preview.modList = mods
+		added[preview] = true
+	end
+	return added
 end
 
 function PassiveSpecClass:GetAttributeIndexForNodeId(nodeId, attributeName)

@@ -530,6 +530,58 @@ describe("Show Best", function()
 		assert.is_true(otherStart.alloc)
 	end)
 
+	local function allocationTooltip(button)
+		button.tooltipFunc(button.tooltip)
+		local lines = { }
+		for _, line in ipairs(button.tooltip.lines) do
+			if line.text then table.insert(lines, line.text) end
+		end
+		return table.concat(lines, "\n")
+	end
+
+	it("previews the whole route using the green point count and current attribute choice", function()
+		newBuild()
+		local controls, calcs, spec = build.treeTab.controls, build.calcsTab, build.spec
+		spec:SelectClass(spec.tree.classNameMap.Sorceress)
+		spec:AllocNode(spec.nodes[4739])
+		build.skillsTab:PasteSocketGroup("Ice Nova 10/0 1")
+		controls.treeHeatMap.changeFunc(true)
+		build.buildFlag = true
+		runCallback("OnFrame")
+		runCallback("OnFrame")
+		local before = calcs.mainOutput.CombinedDPS
+		local green = { }
+		for _, id in ipairs({ 18845, 1755, 41965, 51184, 22314, 22821, 3823, 10192, 60230, 56935 }) do
+			green[spec.nodes[id]] = true
+		end
+		calcs.nodePowerMaxDepth = 12
+		calcs.powerBuildFlag = false
+		calcs.best = { nodes = green, count = 10 }
+		local button = controls.allocateBest
+		assert.matches("+5 Strength ^8[+0.50 per point]", allocationTooltip(button), nil, true)
+		spec.attributeIndex = spec:GetAttributeIndexForNodeId(56935, "Intelligence")
+		local preview = allocationTooltip(button)
+		assert.matches("10 normal passive points", preview, nil, true)
+		assert.matches("+15 Intelligence ^8[+1.50 per point]", preview, nil, true)
+		for mode = 1, 2 do
+			local text = allocationTooltip(controls["allocateBestSet" .. mode])
+			assert.matches("10 Weapon Set " .. mode .. " points", text, nil, true)
+			assert.matches("+15 Intelligence", text, nil, true)
+		end
+		assert.are.equal(1, spec:CountAllocNodes())
+		assert.is_nil(spec.hashOverrides[56935])
+		for node in pairs(green) do assert.are.equal(0, node.allocMode) end
+
+		button:Click()
+		runCallback("OnFrame")
+		runCallback("OnFrame")
+		local gain = calcs.mainOutput.CombinedDPS - before
+		local percent = gain / before * 100
+		assert.matches(string.format("%+.1f Combined DPS (%+.1f%%) ^8[%+.1f (%+.1f%%) per point]",
+			gain, percent, gain / 10, percent / 10), preview, nil, true)
+		assert.not_matches("per point", allocationTooltip(button), nil, true)
+	end)
+
 	it("allocates only the green route and undoes the entire selection in one step", function()
 		newBuild()
 		local tree, calcs, active = build.treeTab, build.calcsTab, build.spec
