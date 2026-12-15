@@ -14,6 +14,16 @@ The search avoids excluded nodes even as travel points. It can reach a destinati
 
 After **Show Best** finishes, **As Set 1** and **As Set 2** allocate the same green nodes, including travel nodes, as points for that weapon set. **Allocate Best** still spends normal points. Each action can be undone with **Ctrl+Z**. If the preview includes a keystone or jewel socket, right-click it to exclude it before using a set button.
 
+Undoing a set allocation clears the refunded nodes' weapon set assignments. Their tooltips, node power and Show Best scores work again with either set active.
+
+### Life, Mana and ES Recoup
+
+The sidebar shows nonzero **Phys**, **Elem** and **Chaos** rates under each resource's regeneration. Each rate is a percentage of the damage taken from one hit recovered per second. Hover for the sources, recovery modifiers and duration. If Fire, Cold and Lightning differ, the Elem row shows a range and the hover gives each rate. Passive and item comparisons show the changes in %/s.
+
+For example, 49% general recoup plus 20% physical recoup gives 69% over 8 seconds, or **8.63%/s** for a physical hit. With 25% increased speed of Recoup Effects, the same 69% takes 6.4 seconds, or **10.78%/s**. Sacrosanctum copies Life Recoup to Energy Shield before applying each resource's own recovery modifiers.
+
+**Show Node Power**, **Power Report** and **Show Best** offer one filter per resource. Each uses the unrounded rate for a hit that's 40% physical, 40% elemental and 20% chaos. The elemental portion is split equally between Fire, Cold and Lightning.
+
 ### Increased Skill Effect Duration
 
 Select **Increased Skill Effect Duration** under **Show Node Power**. The selected control and Power Report use **Inc. Duration %**. The value is the sum of increases and reductions to skill effect duration for the selected skill, in percentage points. For example, taking an 8% increase and a 4% reduction adds 4 percentage points. The stat works with **Per Point**, **Show Power Report** and **Show Best**.

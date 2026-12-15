@@ -961,6 +961,9 @@ function PassiveSpecClass:ResetNodes()
 	for id, node in pairs(self.nodes) do
 		if node.type ~= "ClassStart" and node.type ~= "AscendClassStart" then
 			node.alloc = false
+			-- Undo restores set assignments only for allocated nodes. A leftover
+			-- assignment would restrict a refunded node's preview to its old set.
+			node.allocMode = 0
 			self.allocNodes[id] = nil
 			if node.isMultipleChoiceVariant then
 				self.hashOverrides[id] = nil
