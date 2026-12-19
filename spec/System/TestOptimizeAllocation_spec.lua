@@ -217,11 +217,27 @@ describe("Reallocate offensive and defensive passives", function()
 		for _, mode in ipairs({ "Offense", "Defense" }) do
 			local button = tab.controls["optimize"..mode]
 			button:Click()
-			assert.are.equal("Cancel", button:GetProperty("label"))
+			assert.are.equal("Cancel 0%", button:GetProperty("label"))
 			button:Click()
 			assert.is_nil(tab.travel)
 			button:Click()
-			repeat tab:UpdateTravelSearch() until not tab.travel or tab.travel.plan
+			-- Force frame-budget yields even when the headless clock is fixed.
+			local originalTime, now = GetTime, 0
+			_G.GetTime = function() now = now + 8 return now end
+			local ok, err = pcall(function()
+				local previous = 0
+				while tab.travel and not tab.travel.plan do
+					local label = button:GetProperty("label")
+					local value = tonumber(label:match("^Cancel (%d+)%%$"))
+					assert.is_true(value >= previous and value < 100)
+					assert.is_true(DrawStringWidth(16, "VAR", label) < button.width)
+					previous = value
+					tab:UpdateTravelSearch()
+				end
+				assert.is_true(previous > 0)
+			end)
+			_G.GetTime = originalTime
+			assert(ok, err)
 			assert.are.equal("Apply", button:GetProperty("label"))
 			local plan = tab.travel.plan
 			local calc, baseOutput = build.calcsTab:GetMiscCalculator()

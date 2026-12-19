@@ -183,7 +183,7 @@
 	<File name="Classes/TradeQueryRateLimiter.lua" part="program" sha1="6fd082323d2c52cf6aaa45aa2f38ffd98b8ff4b1" />
 	<File name="Classes/TradeQueryRequests.lua" part="program" sha1="f038df4098371d4b10ee743c9fec3f195a0642a2" />
 	<File name="Classes/TradeStatWeightMultiplierListControl.lua" part="program" sha1="b83a9eb1dad0e363acb3ce0cd28bb5e43fe08ced" />
-	<File name="Classes/TreeTab.lua" part="program" sha1="f7f5ef0d90e70aab65655217bad319d4bcfc8c97" />
+	<File name="Classes/TreeTab.lua" part="program" sha1="829fc940b98ca1dd5388d0d11056147bd392e250" />
 	<File name="Classes/UndoHandler.lua" part="program" sha1="c7ac89ba36ba15b91e0924217c43271d34a96ac7" />
 	<File name="Data/Assets.lua" part="program" sha1="d9181fdc68c8d140dd8297404cd721015be39201" />
 	<File name="Data/Bases/amulet.lua" part="program" sha1="e7945eb5f565fc589096333d8f52d1014bb72a30" />
@@ -1371,7 +1371,7 @@
 	<File name="Modules/Main.lua" part="program" sha1="9058fc0dae8accccb44a25efcd9a3e3b9d66edb2" />
 	<File name="Modules/ModParser.lua" part="program" sha1="1333393d83be23760a5495e795aed947f4386b56" />
 	<File name="Modules/ModTools.lua" part="program" sha1="bcce748f2062e311a0954b051dc5bfa29206b7a7" />
-	<File name="Modules/OptimizeAllocation.lua" part="program" sha1="807ee0239c7098431b4263495ddb67f6dd2863f8" />
+	<File name="Modules/OptimizeAllocation.lua" part="program" sha1="2cdb7e844b97844f25b6bc008a2908e064f42c58" />
 	<File name="Modules/OptimizeTree.lua" part="program" sha1="4a66d8b93db7502d6470f45e705764c1658dfc9e" />
 	<File name="Modules/StatDescriber.lua" part="program" sha1="7cf07b2c95f8c7cf2c6e4289e19ff254da8aa220" />
 	<File name="Modules/Utils.lua" part="program" sha1="faa38c133d65764ca355bf9783b93898dda94c38" />

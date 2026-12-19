@@ -175,10 +175,11 @@ function TreeTabClass:TreeTab(build)
 		return s_format("Save %d passive point%s. Green adds nodes, red refunds them.\nYou may lose attributes. Press Esc to discard or Ctrl+Z after applying to undo.", saved, saved == 1 and "" or "s")
 	end
 
+	local optimizerWidth = m_max(76, DrawStringWidth(16, "VAR", "Cancel 88%") + 12)
 	local function optimizationButton(anchor, mode, objective)
-		local button = new("ButtonControl"):ButtonControl({ "LEFT", anchor, "RIGHT" }, { 8, 0, 76, 20 }, function()
+		local button = new("ButtonControl"):ButtonControl({ "LEFT", anchor, "RIGHT" }, { 8, 0, optimizerWidth, 20 }, function()
 			if not self.travel or self.travel.mode ~= mode then return mode end
-			return self.travel.plan and "Apply" or "Cancel"
+			return self.travel.plan and "Apply" or s_format("Cancel %d%%", self.travel.progress)
 		end, function() self:OptimizeTree(mode) end)
 		button.tooltipFunc = function(tooltip)
 			local search = self.travel
@@ -540,7 +541,7 @@ function TreeTabClass:OptimizeTree(mode)
 		self.build.calcsTab.best = nil
 		self.travel = {
 			spec = spec, revision = self.build.outputRevision, undo = spec.undo[1],
-			thread = coroutine.create(optimizeTree), mode = mode,
+			thread = coroutine.create(optimizeTree), mode = mode, progress = 0,
 		}
 	elseif search.plan and currentTravelSearch(self.build, search) then
 		if spec:ApplyTravelPlan(search.plan) then
@@ -558,7 +559,12 @@ function TreeTabClass:UpdateTravelSearch()
 		self.travel = nil
 	elseif search.thread then
 		local start = GetTime()
-		local ok, plan = coroutine.resume(search.thread, search.spec, self.build.calcsTab.mainEnv, function()
+		local ok, plan = coroutine.resume(search.thread, search.spec, self.build.calcsTab.mainEnv, function(progress)
+			-- A calculator-only checkpoint just yields. Keep the last estimate
+			-- across frames and never go backwards when refinement restarts.
+			if progress then
+				search.progress = m_max(search.progress, m_min(99, m_floor(progress * 100)))
+			end
 			if GetTime() - start >= 8 then
 				coroutine.yield()
 				start = GetTime()
