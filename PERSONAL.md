@@ -4,6 +4,22 @@ The `personal` branch builds on `optimize-tree`. The fork's `master` tracks the 
 
 ## Personal additions
 
+### Optimize Pathing, Offense and Defense
+
+**Optimize Pathing** is the previous **Optimize tree** button. It still looks for a shorter route and may refund attribute points.
+
+**Offense** and **Defense** redistribute points already spent on that role. Both keep the point count, every attribute travel node and its chosen attribute. They leave the other role, weapon-set branches, ascendancies, sockets and special allocations in place. A passive that improves both scores follows the majority of its directly linked, allocated small passives with a clear role. Ties default to Offense. Small passives that only connect a branch can move with it.
+
+The search uses Show Best to compare combinations and PoB to recalculate each candidate. It can miss improvements. Green shows additions and red shows refunds. Hover **Apply** to check the trade-offs, including any loss on mixed passives. Click to apply, press **Esc** to discard or **Ctrl+Z** to undo the swap.
+
+### Defence score
+
+**Defense** maximises the blue part of **Offence/Defence**. **Offense** maximises Combined DPS. **Show Best** with **Offence/Defence** still ranks Combined DPS first and uses defence to break ties. At equal defensive scores the searches prefer reinforcing existing layers.
+
+The heatmap and both searches retain PoB's weights for Life, Energy Shield, Armour, Evasion and regeneration. They also credit the fraction of previously incoming damage prevented by capped resistances and effective block, including block effect. Resistances and recoup use the same 40% physical, 40% elemental and 20% chaos mix. Each additional 1%/s of usable recoup adds one displayed score point. Life recoup requires Life recovery, ES recoup requires an ES pool and Mana recoup requires damage taken from Mana before Life.
+
+The displayed defence gain is the change in PoB's score multiplied by 100. Use it to compare allocations. The tooltip shows the actual changes to the character's stats.
+
 ### Show Best exclusions
 
 With **Show Node Power** and **Show Best** active, right-click an unallocated passive to exclude it and restart the search. A red **X** appears over the passive, leaving its power colour visible. Right-click it again to allow it. You can exclude several passives, including **Mind Over Matter** and **Chaos Inoculation**.
