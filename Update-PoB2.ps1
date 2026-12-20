@@ -26,8 +26,8 @@ $oldFiles = @{}
 foreach ($item in $old.PoBVersion.File) { $oldFiles[$item.name] = $item.sha1 }
 switch ($Branch) {
     'personal' {
-        $revision = '17d9212ce150da66cae00201dc4107cd54f8855e'
-        $digest = '6b7b1065ebb8680a77c41472b2e6cb04f1e99f9c8883154d812c8cda30368e5d'
+        $revision = 'c979dc5ff68f4635cd2d1671f9be4601bed21133'
+        $digest = '59d9424b9325fbbfc81ae92080f9610cac45a439d64c91a0821ad7ebd803d743'
     }
     'optimize-tree' {
         $revision = 'bedb26c837d7890fde6058455c29cf155a777f2d'
