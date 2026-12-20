@@ -19,27 +19,27 @@ if (Get-Process -Name '*Building*' -ErrorAction SilentlyContinue | Where-Object 
     throw 'Close your copy of Path of Building before updating.'
 }
 [xml]$old = [IO.File]::ReadAllText($manifestPath)
-if ($old.PoBVersion.Version.number -notin @('0.25.0','0.26.0')) {
-    throw 'This updater supports PoB2 0.25.0 and 0.26.0 only.'
+if ($old.PoBVersion.Version.number -notin @('0.25.0','0.26.0','0.27.0')) {
+    throw 'This updater supports PoB2 0.25.0, 0.26.0 and 0.27.0 only.'
 }
 $oldFiles = @{}
 foreach ($item in $old.PoBVersion.File) { $oldFiles[$item.name] = $item.sha1 }
 switch ($Branch) {
     'personal' {
-        $revision = '1e8ed8ea7d8014b09fb09670bd912e2ef1980603'
-        $digest = '9a2d5d0d666b13e7d7698131ba759f8cc81710057e3881f19e4d149a96e8337a'
+        $revision = '17d9212ce150da66cae00201dc4107cd54f8855e'
+        $digest = '6b7b1065ebb8680a77c41472b2e6cb04f1e99f9c8883154d812c8cda30368e5d'
     }
     'optimize-tree' {
-        $revision = '3ede7ee866619e4ffdd39e1b22ecf8f0e249998b'
-        $digest = '8041c402cc0bd35e6483a8a2172558eecb3f67c5bbba4dfe551947782a50adcd'
+        $revision = 'bedb26c837d7890fde6058455c29cf155a777f2d'
+        $digest = '074755e92ceb0516c0ff1fd9e4fce2b6d11c745bf15dab274e4b43598f64dd39'
     }
     'show-best' {
-        $revision = '8a7452ac40f0df7282c6834d426f2e47bb4c4b9b'
-        $digest = 'f874810cd2eb27c3ea0437d0bc3a47ca644c9996170d28e93d0a1c83799640b7'
+        $revision = 'a3e24e33204bde182738272de6f93bea1047d979'
+        $digest = '2d9c38e2e1968ae3d215416574f75f2a695252ab0d19bed96992db282e795ad8'
     }
     'node-power-per-point' {
-        $revision = '10b44fa5a4dbb943c498ba17dfc4145b7a7e0ef1'
-        $digest = '7497451caac47453eb6d151f7ff7aa4ea076afbfed2c92b465c337ef2072bba7'
+        $revision = 'f895e854c305e22aea2b1ee260ab67aa61331d18'
+        $digest = '4f2ec22ba787d3ca07db1f9baf60bc2537f3d5f17e7020c155c6a96b574786fd'
     }
 }
 
@@ -120,11 +120,11 @@ $done = [Collections.Generic.Stack[string]]::new()
 $keepStage = $false
 try {
     $archive = $null
-    if ($old.PoBVersion.Version.number -eq '0.26.0') {
-        Write-Host "Checking PoB2 0.26.0 ($Branch) for changed files..."
+    if ($old.PoBVersion.Version.number -eq '0.27.0') {
+        Write-Host "Checking PoB2 0.27.0 ($Branch) for changed files..."
     } else {
         $zip = Join-Path $stage 'pob.zip'
-        Write-Host "Downloading PoB2 0.26.0 ($Branch, about 410 MiB)..."
+        Write-Host "Downloading PoB2 0.27.0 ($Branch, about 480 MiB)..."
         Invoke-WebRequest -UseBasicParsing -Uri "https://codeload.github.com/Divinicus1st/PathOfBuilding-PoE2/zip/$revision" -OutFile $zip -TimeoutSec 900
         $archive = [IO.Compression.ZipFile]::OpenRead($zip)
     }
@@ -135,7 +135,7 @@ try {
         [xml]$new = [IO.File]::ReadAllText($manifest)
         Write-Host 'Checking the installed files and verifying the download...'
         foreach ($item in $new.PoBVersion.File) {
-            # No runtime binaries changed between these two releases.
+            # Runtime binaries are unchanged across the supported releases.
             if ($item.part -eq 'runtime') { continue }
             $name = $item.name
             $relative = if ($item.part -eq 'default') { $name } else { "src/$name" }
@@ -184,7 +184,7 @@ try {
         if ($keepStage) { throw "Rollback incomplete. Recovery files are in $stage." }
         throw $failure
     }
-    Write-Host "PoB2 0.26.0 ($Branch) is ready. Reopen PoB2 as usual." -ForegroundColor Green
+    Write-Host "PoB2 0.27.0 ($Branch) is ready. Reopen PoB2 as usual." -ForegroundColor Green
 } finally {
     if (!$keepStage -and [IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($stage)) -eq $root -and
         [IO.Path]::GetFileName($stage) -match '^\.pob-update-[a-f0-9]{32}$') {
