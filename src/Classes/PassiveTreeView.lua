@@ -1057,6 +1057,22 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 		-- Convert node position to screen-space
 		local scrX, scrY = treeToScreen(node.x, node.y)
 
+		-- Draw the background before choosing the preview colour for the icon and frame.
+		if effect and not launch.devModeAlt and not self.showHeatMap then
+			if node.targetSize and node.targetSize["effect"] then
+				effect.width = node.targetSize["effect"].width
+				effect.height = node.targetSize["effect"].height
+			end
+			SetDrawLayer(nil, 15)
+			if isAlloc or (self.tracePath and isValueInArray(self.tracePath, node)) or (hoverNode and hoverNode.path and isValueInArray(hoverNode.path, node)) then
+				SetDrawColor(1, 1, 1)
+			else
+				SetDrawColor(1, 1, 1, 0.15)
+			end
+			self:DrawAsset(effect, scrX, scrY, scale)
+			SetDrawLayer(nil, 25)
+		end
+
 		-- Determine color for the base artwork
 		local change = travel and (travel.add[node] or travel.remove[node])
 		local excluded = best and best.excluded and best.excluded[nodeId] and not node.alloc
@@ -1109,23 +1125,6 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 			end
 		else
 			SetDrawColor(self:GetCompareNodeColor(node, compareNode, spec, build))
-		end
-
-		-- Draw mastery effect artwork
-		if effect and not launch.devModeAlt and not self.showHeatMap then
-			if node.targetSize and node.targetSize["effect"] then
-				effect.width = node.targetSize["effect"].width
-				effect.height = node.targetSize["effect"].height
-			end
-			SetDrawLayer(nil, 15)
-			if isAlloc or (self.tracePath and isValueInArray(self.tracePath, node)) or (hoverNode and hoverNode.path and isValueInArray(hoverNode.path, node))  then
-				SetDrawColor(1, 1, 1)
-			else
-				SetDrawColor(1,1,1, 0.15)
-			end
-			self:DrawAsset(effect, scrX, scrY, scale)
-			SetDrawColor(1, 1, 1)
-			SetDrawLayer(nil, 25)
 		end
 
 		-- Quest reward frames are solid discs, so they are drawn below the icon
