@@ -161,8 +161,10 @@ function TreeTabClass:TreeTab(build)
 		main:OpenPopup(470, 100, "Reset Tree", controls, nil, "edit", "cancel")
 	end)
 
-	self.controls.optimizeTree = new("ButtonControl"):ButtonControl({ "LEFT", self.controls.reset, "RIGHT" }, { 8, 0, 138, 20 }, function()
-		if not self.travel or self.travel.mode then return "Optimize Pathing" end
+	local optimizerWidth = m_max(76, DrawStringWidth(16, "VAR", "Cancel 88%") + 12)
+	self.controls.optimizeLabel = new("LabelControl"):LabelControl({ "LEFT", self.controls.reset, "RIGHT" }, { 8, 0, 0, 16 }, "Optimize:")
+	self.controls.optimizeTree = new("ButtonControl"):ButtonControl({ "LEFT", self.controls.optimizeLabel, "RIGHT" }, { 6, 0, optimizerWidth, 20 }, function()
+		if not self.travel or self.travel.mode then return "Pathing" end
 		return self.travel.plan and "Apply" or "Cancel"
 	end, function() self:OptimizeTree() end)
 	self.controls.optimizeTree.tooltipText = function()
@@ -175,9 +177,8 @@ function TreeTabClass:TreeTab(build)
 		return s_format("Save %d passive point%s. Green adds nodes, red refunds them.\nYou may lose attributes. Press Esc to discard or Ctrl+Z after applying to undo.", saved, saved == 1 and "" or "s")
 	end
 
-	local optimizerWidth = m_max(76, DrawStringWidth(16, "VAR", "Cancel 88%") + 12)
 	local function optimizationButton(anchor, mode, objective)
-		local button = new("ButtonControl"):ButtonControl({ "LEFT", anchor, "RIGHT" }, { 8, 0, optimizerWidth, 20 }, function()
+		local button = new("ButtonControl"):ButtonControl({ "LEFT", anchor, "RIGHT" }, { 4, 0, optimizerWidth, 20 }, function()
 			if not self.travel or self.travel.mode ~= mode then return mode end
 			return self.travel.plan and "Apply" or s_format("Cancel %d%%", self.travel.progress)
 		end, function() self:OptimizeTree(mode) end)
@@ -635,7 +636,8 @@ function TreeTabClass:Draw(viewPort, inputEvents)
 	local widthFirstLineControls = self.controls.specSelect.width + 8
 								+ self.controls.compareCheck.width + self.controls.compareCheck.x
 								+ self.controls.reset.width + self.controls.reset.x
-								+ self.controls.optimizeTree.width + 8
+								+ self.controls.optimizeLabel.width() + 8
+								+ self.controls.optimizeTree.width + self.controls.optimizeTree.x
 								+ self.controls.optimizeOffense.width + self.controls.optimizeOffense.x
 								+ self.controls.optimizeDefense.width + self.controls.optimizeDefense.x
 								+ self.controls.versionText.width() + self.controls.versionText.x
@@ -643,12 +645,12 @@ function TreeTabClass:Draw(viewPort, inputEvents)
 								+ (self.isComparing and (self.controls.compareSelect.width + self.controls.compareSelect.x) or 0)
 	
 	local controls = self.controls
-	-- Keep the three optimisers together when the tree panel is narrow.
+	-- Keep the label and all three optimisers together on narrow panels.
 	local wrapOptimizers = widthFirstLineControls + rightMargin > viewPort.width
 	if wrapOptimizers then
-		controls.optimizeTree:SetAnchor("TOPLEFT", controls.specSelect, "BOTTOMLEFT", 0, 4)
+		controls.optimizeLabel:SetAnchor("TOPLEFT", controls.specSelect, "BOTTOMLEFT", 0, 6)
 	else
-		controls.optimizeTree:SetAnchor("LEFT", controls.reset, "RIGHT", 8, 0)
+		controls.optimizeLabel:SetAnchor("LEFT", controls.reset, "RIGHT", 8, 0)
 	end
 	local depthControl = self.isCustomMaxDepth and controls.nodePowerMaxDepthCustom or controls.nodePowerMaxDepthSelect
 	controls.treeHeatMapStatSelect:SetAnchor("LEFT", depthControl, "RIGHT", 8, 0)
@@ -680,7 +682,7 @@ function TreeTabClass:Draw(viewPort, inputEvents)
 		self.controls.treeSearch:SetAnchor("LEFT", self.controls.versionSelect, "RIGHT", 8, 0)
 		self.controls.powerReportList:SetAnchor("TOPLEFT", self.controls.specSelect, "BOTTOMLEFT", 0, self.controls.specSelect.height + 6)
 	else
-		self.controls.treeSearch:SetAnchor("TOPLEFT", wrapOptimizers and controls.optimizeTree or controls.specSelect, "BOTTOMLEFT", 0, 4)
+		self.controls.treeSearch:SetAnchor("TOPLEFT", controls.specSelect, "BOTTOMLEFT", 0, wrapOptimizers and 28 or 4)
 		self.controls.powerReportList:SetAnchor("TOPLEFT", self.controls.treeSearch, "BOTTOMLEFT", 0, self.controls.treeSearch.height + 6)
 	end
 

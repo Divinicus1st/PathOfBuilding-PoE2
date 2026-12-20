@@ -195,18 +195,21 @@ describe("Reallocate offensive and defensive passives", function()
 		refresh()
 		local count, original = s:CountAllocNodes(), { }
 		for id, n in pairs(s.allocNodes) do original[id] = n.dn end
-		assert.are.equal("Optimize Pathing", tab.controls.optimizeTree:GetProperty("label"))
+		assert.are.equal("Optimize:", tab.controls.optimizeLabel:GetProperty("label"))
+		assert.are.equal("Pathing", tab.controls.optimizeTree:GetProperty("label"))
+		assert.are.equal("Offense", tab.controls.optimizeOffense:GetProperty("label"))
+		assert.are.equal("Defense", tab.controls.optimizeDefense:GetProperty("label"))
 		for _, width in ipairs({ 640, 1280, 1608, 2248 }) do
 			tab:Draw({ x = 0, y = 0, width = width, height = 900 }, { })
 			local previous
-			for _, name in ipairs({ "optimizeTree", "optimizeOffense", "optimizeDefense", "versionText" }) do
+			for _, name in ipairs({ "optimizeLabel", "optimizeTree", "optimizeOffense", "optimizeDefense", "versionText" }) do
 				local button = tab.controls[name]
 				local x, y = button:GetPos()
 				if previous then
 					local px, py = previous:GetPos()
-					assert.is_true(px + previous.width < x and math.abs(py - y) < 5)
+					assert.is_true(px + previous:GetSize() < x and math.abs(py - y) < 5)
 				end
-				assert.is_true(x < width)
+				assert.is_true(x + button:GetSize() <= width)
 				previous = button
 			end
 		end

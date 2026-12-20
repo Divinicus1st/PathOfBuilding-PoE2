@@ -4,9 +4,9 @@ The `personal` branch builds on `optimize-tree`. The fork's `master` tracks the 
 
 ## Personal additions
 
-### Optimize Pathing, Offense and Defense
+### Optimize: Pathing, Offense and Defense
 
-**Optimize Pathing** is the previous **Optimize tree** button. It still looks for a shorter route and may refund attribute points.
+**Pathing** looks for a shorter route and may refund attribute points.
 
 **Offense** and **Defense** redistribute points already spent on that role. Both keep the point count, every attribute travel node and its chosen attribute. They leave the other role, weapon-set branches, ascendancies, sockets and special allocations in place. A passive that improves both scores follows the majority of its directly linked, allocated small passives with a clear role. Ties default to Offense. Small passives that only connect a branch can move with it.
 
