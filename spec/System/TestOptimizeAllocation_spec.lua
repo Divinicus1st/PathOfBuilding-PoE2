@@ -195,7 +195,7 @@ describe("Reallocate offensive and defensive passives", function()
 		refresh()
 		local count, original = s:CountAllocNodes(), { }
 		for id, n in pairs(s.allocNodes) do original[id] = n.dn end
-		assert.are.equal("Optimize:", tab.controls.optimizeLabel:GetProperty("label"))
+		assert.are.equal("^7Optimize:", tab.controls.optimizeLabel:GetProperty("label"))
 		assert.are.equal("Pathing", tab.controls.optimizeTree:GetProperty("label"))
 		assert.are.equal("Offense", tab.controls.optimizeOffense:GetProperty("label"))
 		assert.are.equal("Defense", tab.controls.optimizeDefense:GetProperty("label"))
