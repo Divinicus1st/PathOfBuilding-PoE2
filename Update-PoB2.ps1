@@ -26,8 +26,8 @@ $oldFiles = @{}
 foreach ($item in $old.PoBVersion.File) { $oldFiles[$item.name] = $item.sha1 }
 switch ($Branch) {
     'personal' {
-        $revision = '7d82b5d3496d696df1f6fe7ed40817f6f3f194a9'
-        $digest = '19676b2d497d2f013797404db18bc24b39190a667ea207222c8e98132fff3e36'
+        $revision = 'abb2eeeb702aa7bc6dbe1aeb3d0d9dc319e28b9f'
+        $digest = 'f7a3bbf24257f5f51d1e0044357923363bfa3dd5ff3acaadf02ca10b55c85b3a'
     }
     'optimize-tree' {
         $revision = 'bedb26c837d7890fde6058455c29cf155a777f2d'
@@ -48,6 +48,7 @@ switch ($Branch) {
 $previewHashes = @{
     'Classes/CalcsTab.lua' = @('c8eb1b6c9ba85a977c7bb981000c0246fdb093f1','a9a35e16a163a20f08175d5fac52f4cf366a11a0')
     'Classes/ImportTab.lua' = '29311bb38552a843f3ed5a734502a6400c490f65'
+    'Classes/TreeTab.lua' = '3c44712cb97d666b7ee8b54ec45c14476344a7b6'
     'Data/ModCache.lua' = 'fae9cbda8b74d935531ab2d5972956440f64509c'
     'Modules/ConfigOptions.lua' = '7e6de173db038cd40c2125d709c135bdc95fcce3'
     'Modules/ModParser.lua' = '10eb7d9659a42266a41bbe9b9b004cf3e68b9c5d'
