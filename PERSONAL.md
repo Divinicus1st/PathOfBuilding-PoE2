@@ -28,6 +28,8 @@ All four searches avoid excluded nodes, even as travel points. Exclusions carry 
 
 ### Allocate Best to a weapon set
 
+The Show Best bar shows how many points the green passives cost and the total change from allocating them with normal points. **Offence/Defence** shows the Combined DPS gain, or the defence score change if DPS stays the same. Press **Esc** to close the preview and keep the heatmap.
+
 Hover **Allocate Best**, **As Set 1** or **As Set 2** to preview the total changes and the average per point for all green nodes, including travel. The selected stat comes first when it changes. **Offence/Defence** uses **Combined DPS**. Each set button compares the same weapon set before and after the allocation.
 
 After **Show Best** finishes, **As Set 1** and **As Set 2** allocate the same green nodes, including travel nodes, as points for that weapon set. **Allocate Best** still spends normal points. Each action can be undone with **Ctrl+Z**. If the preview includes a keystone or jewel socket, right-click it to exclude it before using a set button.
