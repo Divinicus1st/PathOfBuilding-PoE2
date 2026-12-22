@@ -32,8 +32,6 @@ Hover **Allocate Best**, **As Set 1** or **As Set 2** to preview the total chang
 
 After **Show Best** finishes, **As Set 1** and **As Set 2** allocate the same green nodes, including travel nodes, as points for that weapon set. **Allocate Best** still spends normal points. Each action can be undone with **Ctrl+Z**. If the preview includes a keystone or jewel socket, right-click it to exclude it before using a set button.
 
-Undoing a set allocation clears the refunded nodes' weapon set assignments. Their tooltips, node power and Show Best scores work again with either set active.
-
 ### Life, Mana and ES Recoup
 
 The sidebar shows nonzero **Phys**, **Elem** and **Chaos** rates under each resource's regeneration. Each rate is a percentage of the damage taken from one hit recovered per second. Hover for the sources, recovery modifiers and duration. If Fire, Cold and Lightning differ, the Elem row shows a range and the hover gives each rate. Passive and item comparisons show the changes in %/s.
@@ -61,6 +59,10 @@ Set **Calcs → View Skill Details → Enemies Frozen (8s)** to the number of di
 | Per Point | Colours passives by the average gain along the path needed to reach them. |
 | Show Best / Allocate Best | Suggests a connected group of passives in green and lets you allocate it in one step. |
 | Optimize tree / Apply | Previews shorter routes in green and refunds in red. Keeps major passives and minor bonuses. Refunding travel nodes can cost attributes. |
+
+## Bug fixes
+
+- **Undoing weapon-set allocations** now clears the refunded passives' old set assignments. Previously, switching to the other set could make those passives show no benefit in tooltips, the heatmap and Show Best.
 
 ## Updating on Windows
 
