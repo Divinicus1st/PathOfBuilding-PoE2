@@ -26,8 +26,8 @@ $oldFiles = @{}
 foreach ($item in $old.PoBVersion.File) { $oldFiles[$item.name] = $item.sha1 }
 switch ($Branch) {
     'personal' {
-        $revision = '736a4e5bfa67230df2ad26762264e4b747e9e463'
-        $digest = 'ffe6b69f17a05790bcad0c416bbe339dfeca971611559ce70d3a01cae8d9e367'
+        $revision = '7d82b5d3496d696df1f6fe7ed40817f6f3f194a9'
+        $digest = '19676b2d497d2f013797404db18bc24b39190a667ea207222c8e98132fff3e36'
     }
     'optimize-tree' {
         $revision = 'bedb26c837d7890fde6058455c29cf155a777f2d'
@@ -41,6 +41,16 @@ switch ($Branch) {
         $revision = 'f895e854c305e22aea2b1ee260ab67aa61331d18'
         $digest = '4f2ec22ba787d3ca07db1f9baf60bc2537f3d5f17e7020c155c6a96b574786fd'
     }
+}
+
+# The prototype replaces these files without changing the installed manifest.
+# Recognise only the published previews and only at their original paths.
+$previewHashes = @{
+    'Classes/CalcsTab.lua' = @('c8eb1b6c9ba85a977c7bb981000c0246fdb093f1','a9a35e16a163a20f08175d5fac52f4cf366a11a0')
+    'Classes/ImportTab.lua' = '29311bb38552a843f3ed5a734502a6400c490f65'
+    'Data/ModCache.lua' = 'fae9cbda8b74d935531ab2d5972956440f64509c'
+    'Modules/ConfigOptions.lua' = '7e6de173db038cd40c2125d709c135bdc95fcce3'
+    'Modules/ModParser.lua' = '10eb7d9659a42266a41bbe9b9b004cf3e68b9c5d'
 }
 
 # Earlier script-only patches predate the current installed manifest.
@@ -141,10 +151,10 @@ try {
             $relative = if ($item.part -eq 'default') { $name } else { "src/$name" }
             $target = if ($sourceLayout) { Join-Path $root $relative } else { Join-Path $root $name }
             if (Test-Path -LiteralPath $target -PathType Leaf) {
-                if ($oldFiles[$name] -eq $item.sha1 -and $name -notmatch '^(Classes/(CalcsTab|TreeTab|PassiveSpec|PassiveTreeView|DropDownControl|PowerReportListControl)|Modules/(Build|BuildDisplayStats|BestPassives|OptimizeAllocation|OptimizeTree|CalcOffence|CalcDefence|CalcSections|Data|ConfigOptions|ModParser)|Data/ModCache)\.lua$') { continue }
+                if ($oldFiles[$name] -eq $item.sha1 -and !$previewHashes.ContainsKey($name) -and $name -notmatch '^(Classes/(CalcsTab|TreeTab|PassiveSpec|PassiveTreeView|DropDownControl|PowerReportListControl)|Modules/(Build|BuildDisplayStats|BestPassives|OptimizeAllocation|OptimizeTree|CalcOffence|CalcDefence|CalcSections|Data|ConfigOptions|ModParser)|Data/ModCache)\.lua$') { continue }
                 $current = Get-PoBFileDigest $target
                 if ($current -eq $item.sha1) { continue }
-                if ($current -ne $oldFiles[$name] -and $current -notin $patchHashes) {
+                if ($current -ne $oldFiles[$name] -and $current -notin $patchHashes -and $current -notin $previewHashes[$name]) {
                     throw "Local edits or unexpected version in $target. No files replaced."
                 }
             }
