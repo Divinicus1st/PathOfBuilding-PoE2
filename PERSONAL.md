@@ -20,11 +20,11 @@ The heatmap and both searches retain PoB's weights for Life, Energy Shield, Armo
 
 The displayed defence gain is the change in PoB's score multiplied by 100. Use it to compare allocations. The tooltip shows the actual changes to the character's stats.
 
-### Show Best exclusions
+### Temporary passive exclusions
 
-With **Show Node Power** and **Show Best** active, right-click an unallocated passive to exclude it and restart the search. A red **X** appears over the passive, leaving its power colour visible. Right-click it again to allow it. You can exclude several passives, including **Mind Over Matter** and **Chaos Inoculation**.
+While **Show Best**, **Pathing**, **Offense** or **Defense** is running or showing a preview, right-click an unallocated passive to exclude it and restart the search. A red **X** marks the passive. Right-click it again to allow it. You can exclude several passives, including **Mind Over Matter** and **Chaos Inoculation**.
 
-The search avoids excluded nodes even as travel points. It can reach a destination by another route if the budget allows. Exclusions stay active when you change the stat, range or **Per Point** setting. They clear when you end Show Best, apply a suggestion or switch trees. They are never saved in the build. **Shift + right-click** still edits a build note.
+All four searches avoid excluded nodes, even as travel points. Exclusions carry over when you switch directly between searches or change the stat, range or **Per Point** setting. If a search finds no improvement, you can still right-click a crossed-out passive to try again. Closing or applying the preview or switching trees clears the exclusions. They are never saved in the build. **Shift + right-click** still edits a build note.
 
 ### Allocate Best to a weapon set
 
