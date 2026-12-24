@@ -1,6 +1,6 @@
 -- One private Lua state per calculator. Bootstrap based on AdamZ-8113's
 -- Power Report worker (#2736). Only strings cross the SimpleGraphic boundary.
-local id, root, runtime, version, processor = ...
+local id, root, runtime, version = ...
 local request, inflate, deflate = PassiveWorkerRequest, Inflate, Deflate
 local open, load = io.open, loadfile
 local function absolute(path)
@@ -17,7 +17,6 @@ local function run()
 	function loadfile(path) return load(absolute(path)) end
 	function dofile(path) return assert(loadfile(path))() end
 	dofile("_SimpleGraphic.def.lua")
-	dofile("Modules/PassiveCPU.lua").place(processor)
 	local start = socket.gettime()
 	function GetTime() return math.floor((socket.gettime() - start) * 1000) end
 	function GetVirtualScreenSize() return 1920, 1080 end

@@ -8,12 +8,9 @@ The `personal` branch builds on `optimize-tree`. The fork's `master` tracks the 
 
 Large **Show Node Power** and **Power Report** jobs share background calculators with **Show Best**, **Offense** and **Defense**. Each calculator loads a private copy of the build. The optimizer also distributes independent recursive branch plans. It compares results in the original order to preserve tie breaking. **Pathing** uses its existing graph search.
 
-The first calculation pays the cost of loading those copies and can be slower on simple builds. Workers release their copies after a minute of inactivity. On 64-bit Windows the default uses up to one helper per available physical core, leaving one core for the main thread and limiting the count according to free memory.
+The first calculation pays the cost of loading those copies and can be slower on simple builds. Workers release their copies after a minute of inactivity. On 64-bit Windows the default is one fewer helper than the number of available physical cores, limited by free memory. Windows schedules the workers automatically.
 
-Optional environment variables to set before starting PoB
-
-- `POB_PASSIVE_WORKERS` sets the requested number of background calculators, subject to CPU and memory limits. Use `0` for local scoring.
-- `POB_PASSIVE_AFFINITY` defaults to Windows scheduling. Use `prefer` to suggest a processor for each calculator or `pin` to restrict each to its assigned processor. Physical cores are selected before additional logical processors.
+Set `POB_PASSIVE_WORKERS` before starting PoB to request a specific number of background calculators, subject to CPU and memory limits. Use `0` for local scoring.
 
 ### Optimize: Pathing, Offense and Defense
 

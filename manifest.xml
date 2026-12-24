@@ -1391,10 +1391,10 @@
 	<File name="Modules/ModTools.lua" part="program" sha1="3a11156039ee5940d68cb3a86faf3b57a78b826b" />
 	<File name="Modules/OptimizeAllocation.lua" part="program" sha1="85861b4f3482171c4b71b7b1805b13c623b79901" />
 	<File name="Modules/OptimizeTree.lua" part="program" sha1="31fbbd576c47a4174bde91329ce85ca6fb7ed7ed" />
-	<File name="Modules/PassiveCPU.lua" part="program" sha1="6816110de149e96a0281ef249324ec8fee7e4c62" />
-	<File name="Modules/PassivePool.lua" part="program" sha1="a0f75396fae5ba9cb0e875f21571349d1a9be35d" />
+	<File name="Modules/PassiveCPU.lua" part="program" sha1="a65336901a8c7e22f722bcf551b0e3674862c649" />
+	<File name="Modules/PassivePool.lua" part="program" sha1="2a88579c08783230eb335a10ac5922bea7332f12" />
 	<File name="Modules/PassiveRoutes.lua" part="program" sha1="c55e52f109ce5803d074c2d43bfc26f5c00a91e3" />
-	<File name="Modules/PassiveWorker.lua" part="program" sha1="e90e697d1ff6c115b36d39c0716fe90efebfb28c" />
+	<File name="Modules/PassiveWorker.lua" part="program" sha1="3a7f6c516a4e1069ebd12716a5a037fe73bc22c2" />
 	<File name="Modules/StatDescriber.lua" part="program" sha1="8ae9c8b55e39698b9a5cd210f6c806d89096a9bf" />
 	<File name="Modules/Utils.lua" part="program" sha1="faa38c133d65764ca355bf9783b93898dda94c38" />
 	<File name="UpdateApply.lua" part="program" sha1="747d1e0687c60bad17fc2e04e6b020679c83a0bc" />

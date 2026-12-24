@@ -54,9 +54,9 @@ function pool.start()
 		workers = { }
 	end
 	started = true
-	local ok, count, order = pcall(function()
+	local ok, count = pcall(function()
 		cpu = cpu or LoadModule("Modules/PassiveCPU")
-		return cpu.layout()
+		return cpu.workerCount()
 	end)
 	if not ok then
 		ConPrintf("Cannot determine passive worker count: %s", tostring(count))
@@ -70,7 +70,7 @@ function pool.start()
 	launch.passivePool = pool
 	for i = 1, count do
 		local ok, id = pcall(LaunchSubScript, script, "Inflate,Deflate,PassiveWorkerRequest", "",
-			i, GetScriptPath(), GetRuntimePath(), launch.versionNumber, order[i])
+			i, GetScriptPath(), GetRuntimePath(), launch.versionNumber)
 		if not ok or not id then
 			ConPrintf("Could not start passive worker %d: %s", i, tostring(id))
 			break

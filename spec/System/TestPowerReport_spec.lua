@@ -44,7 +44,7 @@ describe("PowerBuilder", function()
 		local env = setmetatable({
 			launch = host, GetScriptPath = function() return "." end, GetRuntimePath = function() return "." end,
 			GetTime = function() clock = clock + 10 return clock end,
-			LoadModule = function() return { layout = function() return 1, { 0 } end } end,
+			LoadModule = function() return { workerCount = function() return 1 end } end,
 			LaunchSubScript = function() return 1 end,
 		}, { __index = _G })
 		local pool = setfenv(assert(loadfile("Modules/PassivePool.lua")), env)()
