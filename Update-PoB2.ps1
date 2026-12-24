@@ -1,7 +1,7 @@
 # Windows updater for an existing private fork installation. Close PoB2 first.
 [CmdletBinding()]
 param(
-    [ValidateSet('personal','optimize-tree','show-best','node-power-per-point')]
+    [ValidateSet('personal','personal-perfimproved','optimize-tree','show-best','node-power-per-point')]
     [string]$Branch = 'personal',
     [string]$InstallPath = (Join-Path $env:APPDATA 'Path of Building Community (PoE2) - My Fork')
 )
@@ -19,7 +19,7 @@ if (Get-Process -Name '*Building*' -ErrorAction SilentlyContinue | Where-Object 
     throw 'Close your copy of Path of Building before updating.'
 }
 [xml]$old = [IO.File]::ReadAllText($manifestPath)
-$version = if ($Branch -eq 'personal') { '0.28.1' } else { '0.27.0' }
+$version = if ($Branch -in @('personal','personal-perfimproved')) { '0.28.1' } else { '0.27.0' }
 if ($old.PoBVersion.Version.number -notin @('0.25.0','0.26.0','0.27.0','0.28.0','0.28.1')) {
     throw 'This updater supports PoB2 0.25.0 through 0.28.1 only.'
 }
@@ -29,6 +29,10 @@ if ([version]$old.PoBVersion.Version.number -gt [version]$version) {
 $oldFiles = @{}
 foreach ($item in $old.PoBVersion.File) { $oldFiles[$item.name] = $item.sha1 }
 switch ($Branch) {
+    'personal-perfimproved' {
+        $revision = 'c19c77c0b4797d34b3aae6560da8689af0dccae7'
+        $digest = 'cc9305f4d4d5fe97486d030b20110d37c51b22c9b9cf3a3324d74b7b6125804e'
+    }
     'personal' {
         $revision = '2a180ff691acb30c92793ba3ed6d2e2914f4beef'
         $digest = 'bd7138c0cc57019d913a74b9c97e0d4d8db7212bb8c220b56c98311ab67d9c8c'
@@ -169,9 +173,14 @@ try {
             if ((Get-PoBFileDigest $temp) -ne $item.sha1) { throw "Verification failed for $name." }
             $files[$target] = $temp
         }
-        # 0.28 split the two old shield tables by base type. Only retire unmodified files.
+        # Retire unmodified files only. Keep the source tree's own headless definitions.
         if ($version -eq '0.28.1') {
-            foreach ($name in 'Data/Bases/shield.lua','Data/Uniques/shield.lua') {
+            $obsolete = @('Data/Bases/shield.lua','Data/Uniques/shield.lua')
+            if ($Branch -eq 'personal') {
+                $obsolete += 'Modules/PassiveCPU.lua','Modules/PassivePool.lua','Modules/PassiveWorker.lua'
+                if (!$sourceLayout) { $obsolete += '_SimpleGraphic.def.lua' }
+            }
+            foreach ($name in $obsolete) {
                 $target = Join-Path $program $name
                 if ($oldFiles[$name] -and (Test-Path -LiteralPath $target -PathType Leaf) -and
                     (Get-PoBFileDigest $target) -eq $oldFiles[$name]) {
