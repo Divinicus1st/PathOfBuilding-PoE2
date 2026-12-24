@@ -53,9 +53,9 @@ $previewHashes = @{
     'Classes/CalcsTab.lua' = @('c8eb1b6c9ba85a977c7bb981000c0246fdb093f1','a9a35e16a163a20f08175d5fac52f4cf366a11a0')
     'Classes/ImportTab.lua' = '29311bb38552a843f3ed5a734502a6400c490f65'
     'Classes/TreeTab.lua' = '3c44712cb97d666b7ee8b54ec45c14476344a7b6'
-    'Data/ModCache.lua' = 'fae9cbda8b74d935531ab2d5972956440f64509c'
-    'Modules/ConfigOptions.lua' = '7e6de173db038cd40c2125d709c135bdc95fcce3'
-    'Modules/ModParser.lua' = '10eb7d9659a42266a41bbe9b9b004cf3e68b9c5d'
+    'Data/ModCache.lua' = @('fae9cbda8b74d935531ab2d5972956440f64509c','b62d04e2000aaf9edf3f69c3dd39083c2972615b')
+    'Modules/ConfigOptions.lua' = @('7e6de173db038cd40c2125d709c135bdc95fcce3','6e8ce5374b53adfa236c89729a424eba208a7307')
+    'Modules/ModParser.lua' = @('10eb7d9659a42266a41bbe9b9b004cf3e68b9c5d','22eaa070e3c465e8269ee3c8d320a5b5a1156b36')
 }
 
 # Earlier script-only patches predate the current installed manifest.
