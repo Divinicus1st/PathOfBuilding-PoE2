@@ -870,6 +870,11 @@ function TreeTabClass:Draw(viewPort, inputEvents)
 		if DrawStringWidth(16, "VAR", message) + 24 > treeViewPort.width then
 			message = text .. "     ^7Esc to cancel"
 		end
+	elseif search then
+		message = "^7Search mode active     ^2Left-click to require a node     ^1Right-click to exclude a node     ^7Esc to cancel"
+		if DrawStringWidth(16, "VAR", message) + 24 > treeViewPort.width then
+			message = "^7Searching     ^2Left-click to require     ^1Right-click to exclude     ^7Esc to cancel"
+		end
 	end
 	if message then
 		local x, y = viewPort.x + viewPort.width / 2, treeViewPort.y + treeViewPort.height - 32
