@@ -20,11 +20,17 @@ The heatmap and both searches retain PoB's weights for Life, Energy Shield, Armo
 
 The displayed defence gain is the change in PoB's score multiplied by 100. Use it to compare allocations. The tooltip shows the actual changes to the character's stats.
 
-### Temporary passive exclusions
+### Required and excluded passives
 
-While **Show Best**, **Pathing**, **Offense** or **Defense** is running or showing a preview, right-click an unallocated passive to exclude it and restart the search. A red **X** marks the passive. Right-click it again to allow it. You can exclude several passives, including **Mind Over Matter** and **Chaos Inoculation**.
+While **Show Best**, **Pathing**, **Offense** or **Defense** is running or showing a preview, click a passive to change the search.
 
-All four searches avoid excluded nodes, even as travel points. Exclusions carry over when you switch directly between searches or change the stat, range or **Per Point** setting. If a search finds no improvement, you can still right-click a crossed-out passive to try again. Closing or applying the preview or switching trees clears the exclusions. They are never saved in the build. **Shift + right-click** still edits a build note.
+- **Left-click** to require a passive (green tick). On an allocated passive this protects it from refunds.
+- **Right-click** to exclude an unallocated passive (red X), including as a travel point.
+- Click again with the same button to clear a mark. Using the opposite button replaces it.
+
+The search fits as many required nodes as possible within its point budget and normal rules, then optimises its usual objective. The preview reports how many required nodes it couldn't include. A requirement can cost DPS or defence, or lead to a Pathing swap that saves no points. Check the preview before applying.
+
+Marks carry over when switching searches, filters or ranges. Applying the preview, closing it with **Esc** or switching trees clears them. Marks are never saved with the build. **Shift + right-click** still edits a build note.
 
 ### Allocate Best to a weapon set
 
