@@ -1592,7 +1592,7 @@ function buildMode:OpenSavePopup(mode)
 		if mode == "LIST" then
 			self:CloseBuild()
 		elseif mode == "EXIT" then
-			Exit()
+			launch:RequestExit()
 		elseif mode == "UPDATE" then
 			launch:ApplyUpdate(launch.updateAvailable)
 		end
@@ -2784,7 +2784,7 @@ function buildMode:LoadDBFile()
 	return self:LoadDB(xmlText, self.dbFileName)
 end
 
-function buildMode:SaveDB(fileName)
+function buildMode:SaveDB(fileName, snapshot)
 	local dbXML = { elem = "PathOfBuilding2" }
 
 	-- Save Build section first
@@ -2796,9 +2796,12 @@ function buildMode:SaveDB(fileName)
 
 	-- Call on all savers to save their data in their respective sections
 	for elem, saver in pairsSortByKey(self.savers) do
-		local node = { elem = elem }
-		saver:Save(node)
-		t_insert(dbXML, node)
+		-- A background calculation must not mark notes or a search as saved.
+		if not snapshot or (elem ~= "Notes" and elem ~= "TreeView") then
+			local node = { elem = elem }
+			saver:Save(node, snapshot and elem == "Items" or nil)
+			t_insert(dbXML, node)
+		end
 	end
 
 	-- Compose the XML
@@ -2836,7 +2839,7 @@ function buildMode:SaveDBFile()
 	if action == "LIST" then
 		self:CloseBuild()
 	elseif action == "EXIT" then
-		Exit()
+		launch:RequestExit()
 	elseif action == "UPDATE" then
 		launch:ApplyUpdate(launch.updateAvailable)
 	end

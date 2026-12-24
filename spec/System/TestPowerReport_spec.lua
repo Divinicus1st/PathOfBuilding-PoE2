@@ -38,6 +38,53 @@ describe("PowerReportListControl", function()
 end)
 
 describe("PowerBuilder", function()
+	it("discards a cancelled worker reply and finishes locally if the replacement worker fails", function()
+		local host = { subScripts = { }, RegisterSubScript = launch.RegisterSubScript }
+		local clock = 0
+		local env = setmetatable({
+			launch = host, GetScriptPath = function() return "." end, GetRuntimePath = function() return "." end,
+			GetTime = function() clock = clock + 10 return clock end,
+			LoadModule = function() return { layout = function() return 1, { 0 } end } end,
+			LaunchSubScript = function() return 1 end,
+		}, { __index = _G })
+		local pool = setfenv(assert(loadfile("Modules/PassivePool.lua")), env)()
+		pool.start()
+		env.PassiveWorkerRequest(1, "ready")
+		local tab = {
+			build = { SaveDB = function() return "xml" end },
+			GetPowerCalculator = function(self) return function() return self.value end, 0 end,
+			PassiveScore = function(_, output) return output, 0, 0 end,
+			PassiveBaseline = function() return "base" end,
+		}
+		local jobs = { }
+		for i = 1, 12 do jobs[i] = { addNodes = { [{ id = i }] = true } } end
+		local function start(value)
+			tab.value, tab.miscCalculator = value, { }
+			local resume = coroutine.wrap(function()
+				local run = pool.session(tab, data.powerStatList[1])
+				return run(jobs)
+			end)
+			resume()
+			return resume
+		end
+		local first = start(1)
+		assert.matches("^B", env.PassiveWorkerRequest(1))
+		env.PassiveWorkerRequest(1, "base")
+		first()
+		local old = env.PassiveWorkerRequest(1)
+		local second = start(2)
+		env.PassiveWorkerRequest(1, old:gsub("[^\n]+", "1 0 0"))
+		second()
+		assert.matches("^B", env.PassiveWorkerRequest(1))
+		env.PassiveWorkerRequest(1, "base")
+		second()
+		assert.is_string(env.PassiveWorkerRequest(1))
+		host.subScripts[1] = nil
+		local rows
+		repeat rows = second() until rows
+		for i = 1, #jobs do assert.same({ 2, 0, 0 }, rows[i]) end
+	end)
+
 	it("calculates multi-node paths for report rows and keeps standalone heat map scores", function()
 		newBuild()
 		local connector = { }

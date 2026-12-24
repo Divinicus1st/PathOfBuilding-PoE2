@@ -12,6 +12,7 @@ local m_floor = math.floor
 -- Milliseconds of power calculations per frame before yielding back to the UI
 local powerBuilderFrameBudget = 16
 local findBestPassives = LoadModule("Modules/BestPassives")
+local passivePool = LoadModule("Modules/PassivePool")
 
 local buffModeDropList = {
 	{ label = "Unbuffed", buffMode = "UNBUFFED" },
@@ -539,11 +540,18 @@ function CalcsTabClass:BuildOutput(validateWeaponSets)
 	
 	-- Retrieve calculator functions
 	local miscCalcFunc, miscCalcBase = self.calcs.getMiscCalculator(self.build)
+	self.passiveSession = nil
 	self.miscCalculator = { miscCalcFunc, miscCalcBase }
 end
 
 -- Controls the coroutine that calculates node power
 function CalcsTabClass:BuildPower()
+	local startingBest = self.best and not self.best.builder and not self.best.nodes
+	if self.powerBuildFlag and (not self.nodePowerMaxDepth or self.nodePowerMaxDepth > 10)
+		or startingBest and (not self.nodePowerMaxDepth or self.nodePowerMaxDepth >= 8)
+		or self.pathPowerWanted and self.pathPowerQueue and not self.powerBuilder and #self.pathPowerQueue.list >= 48 then
+		passivePool.start()
+	end
 	if self.powerBuildFlag then
 		self.powerBuildFlag = false
 		-- Hide stale results and cancel the search. The last completed selection
@@ -609,8 +617,9 @@ local function powerCacheKey(env, node)
 	return key
 end
 
-function CalcsTabClass:GetPowerCalculator()
-	local useFullDPS = self.powerStat and self.powerStat.stat == "FullDPS"
+function CalcsTabClass:GetPowerCalculator(metric)
+	metric = metric or self.powerStat
+	local useFullDPS = metric and metric.stat == "FullDPS"
 	local calcFunc, calcBase = self:GetMiscCalculator()
 	if useFullDPS and calcBase.FullDPS then
 		-- Only the Full DPS roll-up is read, so the main skill pass can be skipped
@@ -620,10 +629,48 @@ function CalcsTabClass:GetPowerCalculator()
 	else
 		-- Only the stats that read EHP pay for its estimations
 		local miscCalcFunc = calcFunc
-		local skipEHP = not (self.powerStat and self.powerStat.requiresEHP)
+		local skipEHP = not (metric and metric.requiresEHP)
 		calcFunc = function(override) return miscCalcFunc(override, useFullDPS, nil, skipEHP) end
 	end
 	return calcFunc, calcBase, useFullDPS
+end
+
+function CalcsTabClass:PassiveScore(output, base, metric)
+	metric = metric or self.powerStat
+	if metric and metric.stat then
+		return self:CalculatePowerStat(metric, output, base), 0, 0
+	end
+	return self:CalculateCombinedOffDefStat(output, base)
+end
+
+-- Only accept a private calculator that restored the original build.
+function CalcsTabClass:PassiveBaseline(base, metric)
+	metric = metric or self.powerStat
+	local values = { }
+	for _, field in ipairs({ "CombinedDPS", "Life", "Mana", "EnergyShield", "Armour", "Evasion", "Str", "Dex", "Int" }) do
+		values[#values + 1] = string.format("%.17g", base[field] or 0)
+	end
+	if metric and metric.stat then
+		values[#values + 1] = string.format("%.17g", data.powerStatList.GetFromOutput(base, metric))
+	end
+	return table.concat(values, " ")
+end
+
+function CalcsTabClass:PassiveBatch(metric, removed)
+	return passivePool.session(self, metric or self.powerStat or data.powerStatList[1], removed)
+end
+
+function CalcsTabClass:StartPassiveWorkers()
+	passivePool.start()
+end
+
+local function batchAdditions(run, remove)
+	if not run then return end
+	return function(trials, report)
+		local jobs = { }
+		for i, nodes in ipairs(trials) do jobs[i] = { addNodes = nodes, removeNodes = remove } end
+		return run(jobs, report)
+	end
 end
 
 function CalcsTabClass:GetBestPointBudget()
@@ -660,7 +707,8 @@ function CalcsTabClass:BestFromClassStart(budget, calcFunc, score, checkpoint, e
 	checkpoint(0)
 	fresh:SelectClass(spec.curClassId)
 	local base = calcFunc({ removeNodes = remove })
-	local function evaluate(nodes)
+	local function evaluate(nodes, raw)
+		if raw then return raw[1], raw[2] end
 		local add = { }
 		for node in pairs(nodes) do
 			add[spec.nodes[node.id]] = true
@@ -675,6 +723,19 @@ function CalcsTabClass:BestFromClassStart(budget, calcFunc, score, checkpoint, e
 			t_insert(candidates, node)
 		end
 	end
+	local batch = batchAdditions(self:PassiveBatch(nil, remove), remove)
+	if batch then
+		local keys, trials, seen = { }, { }, { }
+		for _, node in ipairs(candidates) do
+			local key = powerCacheKey(self.mainEnv, node)
+			if not seen[key] then
+				keys[#keys + 1], seen[key] = key, true
+				trials[#trials + 1] = { [spec.nodes[node.id]] = true }
+			end
+		end
+		local scores = batch(trials, function(p) checkpoint(share * 0.20 * p) end)
+		for i, key in ipairs(keys) do cache[key] = { singleStat = scores[i][1], defence = scores[i][2] } end
+	end
 	for i, node in ipairs(candidates) do
 		local key = powerCacheKey(self.mainEnv, node)
 		if not cache[key] then
@@ -686,7 +747,7 @@ function CalcsTabClass:BestFromClassStart(budget, calcFunc, score, checkpoint, e
 	end
 	local plan = findBestPassives(fresh, granted, budget + spent, evaluate, function(progress)
 		checkpoint(share * (0.20 + 0.80 * progress))
-	end, nil, nil, excluded)
+	end, nil, nil, excluded, nil, batch)
 	-- A different branch is already committed. Let the normal search respect it.
 	for node in pairs(remove) do
 		if not plan[fresh.nodes[node.id]] then
@@ -722,8 +783,14 @@ function CalcsTabClass:BuildBestPassives(best)
 		end
 		return count
 	end
-	local function evaluate(nodes)
-		local primary, defence, reinforcement = score(calcFunc({ addNodes = nodes }), calcBase)
+	local function evaluate(nodes, raw)
+		local primary, defence, reinforcement
+		if raw then
+			primary, defence = raw[1], raw[2]
+			if not (self.powerStat and self.powerStat.stat) then reinforcement = raw[3] end
+		else
+			primary, defence, reinforcement = score(calcFunc({ addNodes = nodes }), calcBase)
+		end
 		if reinforcement then
 			local included = best.required and coverage(nodes) or 0
 			if not tied or included > tied.included or included == tied.included and (primary > tied.primary or primary == tied.primary and
@@ -762,7 +829,8 @@ function CalcsTabClass:BuildBestPassives(best)
 	local function report(progress)
 		checkpoint(share and share + (1 - share) * progress or progress)
 	end
-	best.nodes, best.count = findBestPassives(self.build.spec, self.mainEnv.grantedPassives, budget, evaluate, report, best.previous, reference, best.excluded, required)
+	local batch = budget >= 8 and batchAdditions(self:PassiveBatch())
+	best.nodes, best.count = findBestPassives(self.build.spec, self.mainEnv.grantedPassives, budget, evaluate, report, best.previous, reference, best.excluded, required, batch)
 	if tied and best.count == budget and (not best.required or tied.included == coverage(best.nodes)) then
 		local primary, defence, reinforcement = score(calcFunc({ addNodes = best.nodes }), calcBase)
 		if primary == tied.primary and defence == tied.defence and reinforcement < tied.reinforcement then
@@ -771,6 +839,47 @@ function CalcsTabClass:BuildBestPassives(best)
 	end
 	best.previous = nil
 	best.builder = nil
+end
+
+-- Deduplicate before distributing work. Per Point requires a second pass:
+-- only positive standalone scores should trigger a full path calculation.
+local function batchPower(tab, distances, total, cache)
+	if total < 96 then return end
+	local run = tab:PassiveBatch()
+	if not run then return end
+	local jobs, keys, seen, paths = { }, { }, { }, { }
+	for _, entry in ipairs(distances) do
+		local distance = entry[1]
+		if tab.nodePowerMaxDepth and distance > tab.nodePowerMaxDepth then break end
+		for _, node in pairs(entry[2]) do
+			if node.alloc or not (distance == 1000 and node.ascendancyName) then
+				local key = powerCacheKey(tab.mainEnv, node) .. (node.alloc and "_remove" or "")
+				if not seen[key] then
+					seen[key] = true
+					keys[#keys + 1] = key
+					jobs[#jobs + 1] = { [node.alloc and "removeNodes" or "addNodes"] = { [node] = true } }
+				end
+				if tab.nodePowerPerPoint and not node.alloc and distance > 1 and node.path then
+					paths[#paths + 1] = { node, key }
+				end
+			end
+		end
+	end
+	local callback = tab.build.powerBuilderProgressCallback
+	local split = #paths > 0 and 65 or 100
+	local scores = run(jobs, function(p) if callback then callback(m_floor(p * split)) end end)
+	for i, key in ipairs(keys) do cache[key] = scores[i] end
+	if #paths == 0 then return end
+	jobs, keys = { }, { }
+	for _, pair in ipairs(paths) do
+		local values = cache[pair[2]]
+		if values[1] > 0 or values[2] > 0 then
+			keys[#keys + 1] = pair[1]
+			jobs[#jobs + 1] = { addNodes = pathNodeSet(pair[1].path) }
+		end
+	end
+	scores = run(jobs, function(p) if callback then callback(m_floor(split + (100 - split) * p)) end end)
+	for i, key in ipairs(keys) do cache[key] = scores[i] end
 end
 
 -- Estimate the offensive and defensive power of all unallocated nodes
@@ -839,6 +948,8 @@ function CalcsTabClass:PowerBuilder()
 		end
 	end
 
+	batchPower(self, distanceList, total, cache)
+	start = GetTime()
 	for _, data in ipairs(distanceList) do
 		local distance, nodes = data[1], data[2]
 		if self.nodePowerMaxDepth and self.nodePowerMaxDepth < distance then
@@ -848,17 +959,17 @@ function CalcsTabClass:PowerBuilder()
 			if not node.alloc and node.modKey ~= "" and not self.mainEnv.grantedPassives[nodeId] and not (distance == 1000 and node.ascendancyName) then
 				local key = powerCacheKey(self.mainEnv, node)
 				if not cache[key] then
-					cache[key] = calcFunc({ addNodes = { [node] = true } })
+					cache[key] = { self:PassiveScore(calcFunc({ addNodes = { [node] = true } }), calcBase) }
 				end
 				local output = cache[key]
 				-- The node itself determines which colours apply. The path determines their brightness.
 				local path = self.nodePowerPerPoint and distance > 1 and node.path
 				if self.powerStat and self.powerStat.stat and not self.powerStat.ignoreForNodes then
-					node.power.singleStat = self:CalculatePowerStat(self.powerStat, output, calcBase)
+					node.power.singleStat = output[1]
 					node.power.heatMapStat = node.power.singleStat
 					if path and node.power.singleStat > 0 then
-						local pathOutput = calcFunc({ addNodes = pathNodeSet(path) })
-						node.power.pathPower = self:CalculatePowerStat(self.powerStat, pathOutput, calcBase)
+						node.power.pathPower = cache[node] and cache[node][1] or
+							self:CalculatePowerStat(self.powerStat, calcFunc({ addNodes = pathNodeSet(path) }), calcBase)
 						node.power.heatMapStat = node.power.pathPower / #path
 					end
 					if node.path and not node.ascendancyName then
@@ -872,12 +983,12 @@ function CalcsTabClass:PowerBuilder()
 						end
 					end
 				elseif not self.powerStat or not self.powerStat.ignoreForNodes then
-					node.power.offence, node.power.defence = self:CalculateCombinedOffDefStat(output, calcBase)
+					node.power.offence, node.power.defence = output[1], output[2]
 					node.power.singleStat = node.power.offence
 					local offence, defence = node.power.offence, node.power.defence
 					if path and (offence > 0 or defence > 0) then
-						local pathOutput = calcFunc({ addNodes = pathNodeSet(path) })
-						local pathOffence, pathDefence = self:CalculateCombinedOffDefStat(pathOutput, calcBase)
+						local pathOutput = cache[node] or { self:CalculateCombinedOffDefStat(calcFunc({ addNodes = pathNodeSet(path) }), calcBase) }
+						local pathOffence, pathDefence = pathOutput[1], pathOutput[2]
 						offence = offence > 0 and pathOffence / #path or 0
 						defence = defence > 0 and pathDefence / #path or 0
 					end
@@ -890,11 +1001,11 @@ function CalcsTabClass:PowerBuilder()
 			elseif node.alloc and node.modKey ~= "" and not self.mainEnv.grantedPassives[nodeId] then
 				local key = powerCacheKey(self.mainEnv, node).."_remove"
 				if not cache[key] then
-					cache[key] = calcFunc({ removeNodes = { [node] = true } }, useFullDPS)
+					cache[key] = { self:PassiveScore(calcFunc({ removeNodes = { [node] = true } }, useFullDPS), calcBase) }
 				end
 				local output = cache[key]
 				if self.powerStat and self.powerStat.stat and not self.powerStat.ignoreForNodes then
-					node.power.singleStat = self:CalculatePowerStat(self.powerStat, output, calcBase)
+					node.power.singleStat = output[1]
 					if node.depends and self.build.treeTab:IsPowerReportNode(node) then
 						node.power.pathPower = node.power.singleStat
 						if #node.depends > 1 then
@@ -951,10 +1062,19 @@ end
 -- Calculate the power of allocating (or removing) the whole path to each node queued by PowerBuilder
 function CalcsTabClass:PathPowerBuilder()
 	local queue = self.pathPowerQueue
+	local run = #queue.list >= 48 and self:PassiveBatch()
+	local scores
+	if run then
+		local jobs = { }
+		for i, entry in ipairs(queue.list) do jobs[i] = entry.override end
+		scores = run(jobs, function(p)
+			if self.build.powerBuilderProgressCallback then self.build.powerBuilderProgressCallback(m_floor(p * 100), true) end
+		end)
+	end
 	local start = GetTime()
 	for index, entry in ipairs(queue.list) do
 		local power = entry.node.power
-		power.pathPower = self:CalculatePowerStat(self.powerStat, queue.calcFunc(entry.override, queue.useFullDPS), queue.calcBase)
+		power.pathPower = scores and scores[index][1] or self:CalculatePowerStat(self.powerStat, queue.calcFunc(entry.override, queue.useFullDPS), queue.calcBase)
 		power.pathPowerPending = nil
 		if coroutine.running() and GetTime() - start > powerBuilderFrameBudget then
 			if self.build.powerBuilderProgressCallback then

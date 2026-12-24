@@ -638,6 +638,10 @@ function TreeTabClass:UpdateTravelSearch()
 	if not currentTravelSearch(self.build, search) then
 		self.travel = nil
 	elseif search.thread then
+		if not search.workersStarted and (search.mode == "Offense" or search.mode == "Defense") then
+			self.build.calcsTab:StartPassiveWorkers()
+			search.workersStarted = true
+		end
 		local start = GetTime()
 		local ok, plan = coroutine.resume(search.thread, search.spec, self.build.calcsTab.mainEnv, function(progress)
 			-- A calculator-only checkpoint just yields. Keep the last estimate

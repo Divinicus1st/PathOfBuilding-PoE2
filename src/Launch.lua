@@ -99,17 +99,29 @@ function launch:OnInit()
 	end
 end
 
+-- A worker may be inside a synchronous subscript callback. Keep pumping
+-- desktop frames until it has received the stop command.
+local function drained(self)
+	return not self.passivePool or self.passivePool.shutdown()
+end
+
+function launch:RequestExit()
+	self.waitingForWorkers = not drained(self)
+	if not self.waitingForWorkers then Exit() end
+end
+
 function launch:CanExit()
 	if self.main and self.main.CanExit and not self.promptMsg then
 		local errMsg, ret = PCall(self.main.CanExit, self.main)
 		if errMsg then
 			self:ShowErrMsg("In 'CanExit': %s", errMsg)
 			return false
-		else
-			return ret
+		elseif not ret then
+			return false
 		end
 	end
-	return true
+	self.waitingForWorkers = not drained(self)
+	return not self.waitingForWorkers
 end
 
 function launch:OnExit()
@@ -119,6 +131,10 @@ function launch:OnExit()
 end
 
 function launch:OnFrame()
+	if self.waitingForWorkers then
+		if drained(self) then Exit() end
+		return
+	end
 	if self.main then
 		if self.main.OnFrame then
 			local errMsg = PCall(self.main.OnFrame, self.main)
@@ -140,7 +156,7 @@ function launch:OnFrame()
 		DrawImage(nil, 0, 0, screenW, screenH)
 		SetDrawColor(1, 1, 1)
 		DrawString(0, screenH/2, "CENTER", 24, "FIXED", self.doRestart)
-		Restart()
+		if drained(self) then Restart() end
 	end
 	if not self.devMode and (GetTime() - self.lastUpdateCheck) > 1000*60*60*12 then
 		-- Do an update check every 12 hours if the user keeps the program open
@@ -336,11 +352,11 @@ function launch:ApplyUpdate(mode)
 		-- Need to revert to the basic environment to fully apply the update
 		LoadModule("UpdateApply")("Update/opFile.txt")
 		SpawnProcess(GetRuntimePath()..'/Update', 'UpdateApply.lua Update/opFileRuntime.txt')
-		Exit()
+		self:RequestExit()
 	elseif mode == "normal" then
 		-- Update can be applied while normal environment is running
 		LoadModule("UpdateApply")("Update/opFile.txt")
-		Restart()
+		if drained(self) then Restart() end
 		self.doRestart = "Updating..."
 	end
 end

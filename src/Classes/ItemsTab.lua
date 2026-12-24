@@ -1452,7 +1452,7 @@ function ItemsTabClass:Load(xml, dbFileName)
 	self:ResetUndo()
 end
 
-function ItemsTabClass:Save(xml)
+function ItemsTabClass:Save(xml, snapshot)
 	xml.attrib = {
 		activeItemSet = tostring(self.activeItemSetId),
 		weaponSet = tostring(self.activeItemSet.weaponSet),
@@ -1472,6 +1472,9 @@ function ItemsTabClass:Save(xml)
 				variantAlt5 = item.variantAlt5 and tostring(item.variantAlt5)
 			}
 		}
+		-- Rebuilding raw text replaces modifier lists. Leave live items alone
+		-- when exporting a private copy for passive calculations.
+		if snapshot then item = copyTableSafe(item, true, true) end
 		item:BuildAndParseRaw()
 		t_insert(child, item.raw)
 		local id = #item.buffModLines + 1
