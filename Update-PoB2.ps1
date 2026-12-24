@@ -19,15 +19,19 @@ if (Get-Process -Name '*Building*' -ErrorAction SilentlyContinue | Where-Object 
     throw 'Close your copy of Path of Building before updating.'
 }
 [xml]$old = [IO.File]::ReadAllText($manifestPath)
-if ($old.PoBVersion.Version.number -notin @('0.25.0','0.26.0','0.27.0')) {
-    throw 'This updater supports PoB2 0.25.0, 0.26.0 and 0.27.0 only.'
+$version = if ($Branch -eq 'personal') { '0.28.1' } else { '0.27.0' }
+if ($old.PoBVersion.Version.number -notin @('0.25.0','0.26.0','0.27.0','0.28.0','0.28.1')) {
+    throw 'This updater supports PoB2 0.25.0 through 0.28.1 only.'
+}
+if ([version]$old.PoBVersion.Version.number -gt [version]$version) {
+    throw "The $Branch edition is still on $version. Refusing to downgrade your installation."
 }
 $oldFiles = @{}
 foreach ($item in $old.PoBVersion.File) { $oldFiles[$item.name] = $item.sha1 }
 switch ($Branch) {
     'personal' {
-        $revision = 'abb2eeeb702aa7bc6dbe1aeb3d0d9dc319e28b9f'
-        $digest = 'f7a3bbf24257f5f51d1e0044357923363bfa3dd5ff3acaadf02ca10b55c85b3a'
+        $revision = 'ffeeb6d7b08c69104090ffa816b860b55097a5d9'
+        $digest = '4611eebe5594d385c172e6993ea45e928f8a261d5d3cf1cf22ad78581802cd2d'
     }
     'optimize-tree' {
         $revision = 'bedb26c837d7890fde6058455c29cf155a777f2d'
@@ -131,11 +135,11 @@ $done = [Collections.Generic.Stack[string]]::new()
 $keepStage = $false
 try {
     $archive = $null
-    if ($old.PoBVersion.Version.number -eq '0.27.0') {
-        Write-Host "Checking PoB2 0.27.0 ($Branch) for changed files..."
+    if ($old.PoBVersion.Version.number -eq $version) {
+        Write-Host "Checking PoB2 $version ($Branch) for changed files..."
     } else {
         $zip = Join-Path $stage 'pob.zip'
-        Write-Host "Downloading PoB2 0.27.0 ($Branch, about 480 MiB)..."
+        Write-Host "Downloading PoB2 $version ($Branch)..."
         Invoke-WebRequest -UseBasicParsing -Uri "https://codeload.github.com/Divinicus1st/PathOfBuilding-PoE2/zip/$revision" -OutFile $zip -TimeoutSec 900
         $archive = [IO.Compression.ZipFile]::OpenRead($zip)
     }
@@ -144,6 +148,7 @@ try {
         Copy-PoBReleaseFile 'manifest.xml' $manifest
         if ((Get-FileHash -LiteralPath $manifest -Algorithm SHA256).Hash -ne $digest) { throw 'Invalid release manifest.' }
         [xml]$new = [IO.File]::ReadAllText($manifest)
+        if ($new.PoBVersion.Version.number -ne $version) { throw 'Unexpected release version.' }
         Write-Host 'Checking the installed files and verifying the download...'
         foreach ($item in $new.PoBVersion.File) {
             # Runtime binaries are unchanged across the supported releases.
@@ -164,6 +169,16 @@ try {
             if ((Get-PoBFileDigest $temp) -ne $item.sha1) { throw "Verification failed for $name." }
             $files[$target] = $temp
         }
+        # 0.28 split the two old shield tables by base type. Only retire unmodified files.
+        if ($version -eq '0.28.1') {
+            foreach ($name in 'Data/Bases/shield.lua','Data/Uniques/shield.lua') {
+                $target = Join-Path $program $name
+                if ($oldFiles[$name] -and (Test-Path -LiteralPath $target -PathType Leaf) -and
+                    (Get-PoBFileDigest $target) -eq $oldFiles[$name]) {
+                    $files[$target] = Join-Path $stage ([string]$files.Count + '.retired')
+                }
+            }
+        }
         if (!$sourceLayout) {
             $new.PoBVersion.Version.SetAttribute('branch', $Branch)
             $new.PoBVersion.Version.SetAttribute('platform', 'win32')
@@ -175,7 +190,9 @@ try {
     try {
         foreach ($target in $files.Keys) {
             [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target))
-            if ([IO.File]::Exists($target)) {
+            if ($files[$target].EndsWith('.retired')) {
+                [IO.File]::Move($target, $files[$target] + '.old')
+            } elseif ([IO.File]::Exists($target)) {
                 [IO.File]::Replace($files[$target], $target, $files[$target] + '.old')
             } else {
                 [IO.File]::Move($files[$target], $target)
@@ -188,14 +205,15 @@ try {
             $target = $done.Pop()
             $prior = $files[$target] + '.old'
             try {
-                if ([IO.File]::Exists($prior)) { [IO.File]::Replace($prior, $target, [NullString]::Value) }
+                if ($files[$target].EndsWith('.retired')) { [IO.File]::Move($prior, $target) }
+                elseif ([IO.File]::Exists($prior)) { [IO.File]::Replace($prior, $target, [NullString]::Value) }
                 else { [IO.File]::Move($target, $files[$target]) }
             } catch { $keepStage = $true }
         }
         if ($keepStage) { throw "Rollback incomplete. Recovery files are in $stage." }
         throw $failure
     }
-    Write-Host "PoB2 0.27.0 ($Branch) is ready. Reopen PoB2 as usual." -ForegroundColor Green
+    Write-Host "PoB2 $version ($Branch) is ready. Reopen PoB2 as usual." -ForegroundColor Green
 } finally {
     if (!$keepStage -and [IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($stage)) -eq $root -and
         [IO.Path]::GetFileName($stage) -match '^\.pob-update-[a-f0-9]{32}$') {
