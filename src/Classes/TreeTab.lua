@@ -184,7 +184,7 @@ function TreeTabClass:TreeTab(build)
 	self.controls.treeSearch.tooltipText = "Uses Lua pattern matching for complex searches.\nPrefix your search with \"oil:\" to search by anoint recipe.\nTo search for multiple terms: (increased.fire.damage|increased.area.of.effect|etc)"
 
 	local optimizerWidth = m_max(76, DrawStringWidth(16, "VAR", "Cancel 88%") + 12)
-	local searchTip = "Left-click a passive to require it. Right-click an unallocated passive to exclude it.\nClick again to remove the mark. Required nodes take priority over stat gains."
+	local searchTip = "Left-click to add a required node. Right-click to exclude an unallocated node.\nClick again to remove the mark. Required nodes take priority over stat gains."
 	local noGainTip = "No change found. Adjust required or excluded nodes, or click to close."
 	self.controls.optimizeLabel = new("LabelControl"):LabelControl({ "LEFT", self.controls.treeSearch, "RIGHT" }, { 8, 0, 0, 16 }, "^7Optimize:")
 	self.controls.optimizeTree = new("ButtonControl"):ButtonControl({ "LEFT", self.controls.optimizeLabel, "RIGHT" }, { 6, 0, optimizerWidth, 20 }, function()
@@ -851,40 +851,66 @@ function TreeTabClass:Draw(viewPort, inputEvents)
 	DrawImage(nil, viewPort.x, viewPort.y + viewPort.height - (32 + bottomDrawerHeight + linesHeight), viewPort.width, 4)
 
 	local search = self.travel or self.build.calcsTab.best
-	local summary, hints
-	if self.travel and self.travel.plan then
-		summary = self:OptimizationSummary(self.travel.plan)
-		hints = "     ^2Green adds     ^1Red refunds"
-	elseif controls.allocateBest:IsEnabled() then
-		summary = self:BestAllocationPreview(self.build.calcsTab.best).summary
-		hints = "     ^2Green adds     ^7Left-click to require     Right-click to exclude"
-	elseif self.travel and not self.travel.thread or search and search.nodes then
-		summary = "No change found"
-		hints = "     Left-click to require     Right-click to exclude"
-	end
-	local message
-	if summary then
-		local warning = self:RequiredNodeWarning(search)
-		local text = "^7" .. summary .. warning
-		message = text .. hints .. "     ^7Esc to cancel"
-		if DrawStringWidth(16, "VAR", message) + 24 > treeViewPort.width then
-			message = text .. "     ^7Esc to cancel"
-		end
-	elseif search then
-		message = "^7Search mode active     ^2Left-click to require a node     ^1Right-click to exclude a node     ^7Esc to cancel"
-		if DrawStringWidth(16, "VAR", message) + 24 > treeViewPort.width then
-			message = "^7Searching     ^2Left-click to require     ^1Right-click to exclude     ^7Esc to cancel"
-		end
-	end
-	if message then
-		local x, y = viewPort.x + viewPort.width / 2, treeViewPort.y + treeViewPort.height - 32
-		local width = DrawStringWidth(16, "VAR", message) + 24
-		SetDrawColor(0, 0, 0, 0.9)
-		DrawImage(nil, x - width / 2, y, width, 26)
-		SetDrawColor(1, 1, 1)
-		DrawString(x, y + 5, "CENTER_X", 16, "VAR", message)
-	end
+	if search then self:DrawSearchBanner(treeViewPort, search) end
 	self:DrawControls(viewPort)
+end
+
+local searchHints = {
+	{ "Left-click to add a required node", "Right-click to exclude a node" },
+	{ "Required node (left-click)", "Excluded node (right-click)" },
+}
+
+function TreeTabClass:DrawSearchBanner(viewPort, search)
+	local summary, legend = nil, ""
+	if self.travel and search.plan then
+		summary = self:OptimizationSummary(search.plan)
+		legend = "     ^2Green adds     ^1Red refunds"
+	elseif self.controls.allocateBest:IsEnabled() then
+		summary = self:BestAllocationPreview(search).summary
+		legend = "     ^2Green adds"
+	elseif self.travel and not search.thread or search.nodes then
+		summary = "No change found"
+	end
+
+	local status = summary and "^7" .. summary .. self:RequiredNodeWarning(search) or "^7Calculating..."
+	local cancel = "^7Esc to cancel"
+	local cancelWidth = DrawStringWidth(16, "VAR", cancel) + 20
+	local statusWidth = DrawStringWidth(16, "VAR", status .. legend)
+	local width = statusWidth + cancelWidth + 24
+	if width > viewPort.width then
+		legend = ""
+		statusWidth = DrawStringWidth(16, "VAR", status)
+		width = statusWidth + cancelWidth + 24
+	end
+
+	-- Leave room for the result and any unreachable-node warning first.
+	local markSpace = 40 -- gap, symbol and space before the text
+	local hints, leftWidth
+	if not search.plan then
+		for _, pair in ipairs(searchHints) do
+			leftWidth = DrawStringWidth(16, "VAR", pair[1])
+			local total = width + 2 * markSpace + leftWidth + DrawStringWidth(16, "VAR", pair[2])
+			if total <= viewPort.width then
+				hints, width = pair, total
+				break
+			end
+		end
+	end
+
+	local x, y = m_floor(viewPort.x + (viewPort.width - width) / 2), viewPort.y + viewPort.height - 32
+	SetDrawColor(0, 0, 0, 0.9)
+	DrawImage(nil, x, y, width, 26)
+	SetDrawColor(1, 1, 1)
+	DrawString(x + 12, y + 5, "LEFT", 16, "VAR", status .. legend)
+	if hints then
+		local start = x + 12 + statusWidth + markSpace
+		self.viewer:DrawSearchMark(start - 13, y + 13, 6, true)
+		DrawString(start, y + 5, "LEFT", 16, "VAR", "^7" .. hints[1])
+		start = start + leftWidth + markSpace
+		self.viewer:DrawSearchMark(start - 13, y + 13, 6, false)
+		DrawString(start, y + 5, "LEFT", 16, "VAR", "^7" .. hints[2])
+	end
+	DrawString(x + width - 12, y + 5, "RIGHT_X", 16, "VAR", cancel)
 end
 
 function TreeTabClass:GetSpecList()

@@ -249,6 +249,24 @@ local function drawCross(x, y, outer, inner)
 	DrawImageQuad(nil, x + inner, y - outer, x + outer, y - inner, x - inner, y + outer, x - outer, y + inner)
 end
 
+-- Use the same outlined marks on passives and in the search banner.
+function PassiveTreeViewClass:DrawSearchMark(x, y, radius, required)
+	local outline = m_max(1.5, radius * 0.08)
+	SetDrawColor(0, 0, 0)
+	if required then
+		local width = m_max(0.9, radius * 0.15)
+		drawTick(x, y, radius, width + outline)
+		SetDrawColor(0.2, 1, 0.25)
+		drawTick(x, y, radius, width)
+	else
+		local inner = radius - m_max(1.5, radius * 0.2)
+		drawCross(x, y, radius + outline, inner)
+		SetDrawColor(1, 0.12, 0.12)
+		drawCross(x, y, radius, inner)
+	end
+	SetDrawColor(1, 1, 1)
+end
+
 ---@param build Build
 ---@param viewPort any
 ---@param inputEvents any
@@ -1381,23 +1399,8 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 
 		end
 		if (required or excluded) and node.size and (base or overlay) then
-			-- Outline both marks so they remain visible over previews and node power.
-			local radius = m_max(4, node.size * scale * 0.8)
-			local outline = m_max(1.5, radius * 0.08)
 			SetDrawLayer(nil, 31)
-			SetDrawColor(0, 0, 0)
-			if required then
-				local width = m_max(0.9, radius * 0.15)
-				drawTick(scrX, scrY, radius, width + outline)
-				SetDrawColor(0.2, 1, 0.25)
-				drawTick(scrX, scrY, radius, width)
-			else
-				local inner = radius - m_max(1.5, radius * 0.2)
-				drawCross(scrX, scrY, radius + outline, inner)
-				SetDrawColor(1, 0.12, 0.12)
-				drawCross(scrX, scrY, radius, inner)
-			end
-			SetDrawColor(1, 1, 1)
+			self:DrawSearchMark(scrX, scrY, m_max(4, node.size * scale * 0.8), required)
 		end
 		if node == hoverNode and (not node.unlockConstraint or self:checkUnlockConstraints(build, node)) and (node.type ~= "Socket" or not IsKeyDown("SHIFT")) and not IsKeyDown("CTRL") and not main.popups[1] then
 			-- Draw tooltip
@@ -1407,7 +1410,7 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 				self:AddNodeTooltip(self.tooltip, node, build, incSmallPassiveSkillEffect)
 				if canMark(build, node) then
 					self.tooltip:AddLine(14, required and "^2Required for this search. Left-click to remove the requirement."
-						or colorCodes.TIP.."Left-click to require this passive.")
+						or colorCodes.TIP.."Left-click to mark this node as required.")
 				end
 				if not node.alloc and canMark(build, node) then
 					self.tooltip:AddLine(14, excluded and "^1Excluded from this search. Right-click to allow again."
