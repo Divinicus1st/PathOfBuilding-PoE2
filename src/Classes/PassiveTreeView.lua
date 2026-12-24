@@ -74,6 +74,7 @@ function PassiveTreeViewClass:PassiveTreeView()
 	self.showStatDifferences = true
 	self.hoverNode = nil
 	self.connectorQueue = {}
+	self.previewPress = { }
 	return self
 end
 
@@ -261,8 +262,12 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 
 	-- Process input events
 	local treeClick
+	local searching = build.treeTab.travel ~= nil or build.calcsTab.best ~= nil
 	for _, event in ipairs(inputEvents) do
 		if event.type == "KeyDown" then
+			if event.key == "LEFTBUTTON" or event.key == "RIGHTBUTTON" or event.key == "MIDDLEBUTTON" then
+				self.previewPress[event.key] = searching or nil
+			end
 			if event.key == "LEFTBUTTON" then
 				if mOver then
 					-- Record starting coords of mouse drag
@@ -293,7 +298,13 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 				itemLib.wiki.open(self.hoverNode.name or self.hoverNode.dn)
 			end
 		elseif event.type == "KeyUp" then
-			if event.key == "LEFTBUTTON" then
+			-- A preview may close between pressing and releasing the mouse.
+			-- Its pending click must never become a manual tree edit.
+			local previewPress = self.previewPress[event.key]
+			self.previewPress[event.key] = nil
+			if previewPress and not searching then
+				if event.key == "LEFTBUTTON" then self.dragX, self.dragY = nil, nil end
+			elseif event.key == "LEFTBUTTON" then
 				if self.dragX and not self.dragging then
 					-- Mouse button went down, but didn't move far enough to trigger drag, so register a normal click
 					treeClick = "LEFT"
@@ -363,7 +374,7 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 			(y - offsetY) / scale
 	end
 
-	if IsKeyDown("SHIFT") and not IsKeyDown("CTRL") then
+	if not searching and IsKeyDown("SHIFT") and not IsKeyDown("CTRL") then
 		-- Enable path tracing mode
 		self.traceMode = true
 		self.tracePath = self.tracePath or { }
@@ -425,6 +436,20 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 	self.tooltip.drawnBounds = nil
 	unseenPathHover = hoverNode and hoverNode.id == 5571 and not hoverNode.alloc or false
 	self.hoverNode = hoverNode
+
+	-- Handle search marks before any manual allocation, refund or attribute
+	-- shortcut. Keep Ctrl zoom and Shift + right-click notes available.
+	if searching and treeClick and not (treeClick == "RIGHT" and IsKeyDown("SHIFT")) then
+		if not clickAllocMode and hoverNode and canMark(build, hoverNode) then
+			if treeClick == "LEFT" then
+				build.treeTab:ToggleSearchMark(hoverNode.id, "required")
+			elseif treeClick == "RIGHT" and not hoverNode.alloc then
+				build.treeTab:ToggleSearchExclusion(hoverNode.id)
+			end
+		end
+		treeClick, clickAllocMode = nil, nil
+	end
+
 	-- If hovering over a node, find the path to it (if unallocated) or the list of dependent nodes (if allocated)
 	local hoverPath, hoverDep
 	if self.traceMode then
@@ -462,7 +487,7 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 		for _, pathNode in pairs(self.tracePath) do
 			hoverPath[pathNode] = true
 		end
-	elseif hoverNode and hoverNode.path then
+	elseif not searching and hoverNode and hoverNode.path then
 		-- Use the node's own path and dependence list
 		hoverPath = { }
 		if #hoverNode.intuitiveLeapLikesAffecting == 0 then
@@ -538,13 +563,7 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 	end
 	if treeClick == "LEFT" then
 		if hoverNode then
-			-- A plain click edits the preview only. Preserve the explicit
-			-- weapon-set and attribute shortcuts and normal editing outside it.
-			if (build.treeTab.travel or build.calcsTab.best) and not clickAllocMode and not hotkeyPressed then
-				if canMark(build, hoverNode) then
-					build.treeTab:ToggleSearchMark(hoverNode.id, "required")
-				end
-			elseif hoverNode.alloc and not shouldBlockGlobalNodeDeallocation(hoverNode) then
+			if hoverNode.alloc and not shouldBlockGlobalNodeDeallocation(hoverNode) then
 				-- Handle deallocation of allocated nodes
 				if hoverNode.isAttribute then
 					-- change to other attribute without needing to deallocate
@@ -683,8 +702,6 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 					spec.nodeNotes[nodeId] = text
 					build.modFlag = true
 				end)
-			elseif not hotkeyPressed and not hoverNode.alloc and canMark(build, hoverNode) then
-				build.treeTab:ToggleSearchExclusion(hoverNode.id)
 			elseif hoverNode.alloc and hoverNode.isMultipleChoiceVariant then
 				build.treeTab:ModifyVariantPopup(hoverNode)
 			elseif hoverNode.alloc and (hoverNode.type == "Socket" or hoverNode.containJewelSocket) then
@@ -808,10 +825,6 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 	local travel = build.treeTab.travel and build.treeTab.travel.plan
 	local added = travel and travel.add or best and best.nodes
 	local removed = travel and travel.remove
-	if travel then
-		-- A hover preview would mix a second route into the proposed changes.
-		hoverPath, hoverDep = nil, nil
-	end
 	local function nodeIsHoverPathEndpoint(node)
 		if node == hoverNode or hoverPath[node] then
 			return true
@@ -1094,7 +1107,7 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 			end
 		else
 			local state
-			if self.showHeatMap or isAlloc or node == hoverNode or (self.traceMode and node == self.tracePath[#self.tracePath])then
+			if self.showHeatMap or isAlloc or (not searching and node == hoverNode) or (self.traceMode and node == self.tracePath[#self.tracePath]) then
 				-- Show node as allocated if it is being hovered over
 				-- Also if the heat map is turned on (makes the nodes more visible)
 				state = "alloc"
@@ -1155,7 +1168,7 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 				effect.height = node.targetSize["effect"].height
 			end
 			SetDrawLayer(nil, 15)
-			if isAlloc or (self.tracePath and isValueInArray(self.tracePath, node)) or (hoverNode and hoverNode.path and isValueInArray(hoverNode.path, node)) then
+			if isAlloc or (self.tracePath and isValueInArray(self.tracePath, node)) or (not searching and hoverNode and hoverNode.path and isValueInArray(hoverNode.path, node)) then
 				SetDrawColor(1, 1, 1)
 			else
 				SetDrawColor(1, 1, 1, 0.15)
@@ -2279,7 +2292,7 @@ function PassiveTreeViewClass:AddNodeTooltip(tooltip, node, build, incSmallPassi
 		else
 			tooltip:AddLine(14, "^7"..node.pathDist .. " points to node" .. (#node.intuitiveLeapLikesAffecting > 0 and " ^8(Can be allocated without pathing to it)" or ""))
 			tooltip:AddLine(14, colorCodes.TIP)
-			if #node.path > 1 then
+			if #node.path > 1 and not (build.treeTab.travel or build.calcsTab.best) then
 				-- Handy hint!
 				tooltip:AddLine(14, "Tip: To reach this node by a different path, hold Shift, then trace the path and click this node")
 			end

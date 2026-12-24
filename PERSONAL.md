@@ -22,7 +22,7 @@ The displayed defence gain is the change in PoB's score multiplied by 100. Use i
 
 ### Required and excluded passives
 
-While **Show Best**, **Pathing**, **Offense** or **Defense** is running or showing a preview, click a passive to change the search.
+While **Show Best**, **Pathing**, **Offense** or **Defense** is running or showing a preview, click a passive to change the search. Node clicks only edit the preview, even with attribute keys held down. Press **Esc** to return to manual allocation, including weapon-set shortcuts.
 
 - **Left-click** to require a passive (green tick). On an allocated passive this protects it from refunds.
 - **Right-click** to exclude an unallocated passive (red X), including as a travel point.
