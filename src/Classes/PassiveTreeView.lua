@@ -374,7 +374,7 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 			(y - offsetY) / scale
 	end
 
-	if not searching and IsKeyDown("SHIFT") and not IsKeyDown("CTRL") then
+	if IsKeyDown("SHIFT") and not IsKeyDown("CTRL") then
 		-- Enable path tracing mode
 		self.traceMode = true
 		self.tracePath = self.tracePath or { }
@@ -487,7 +487,7 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 		for _, pathNode in pairs(self.tracePath) do
 			hoverPath[pathNode] = true
 		end
-	elseif not searching and hoverNode and hoverNode.path then
+	elseif hoverNode and hoverNode.path then
 		-- Use the node's own path and dependence list
 		hoverPath = { }
 		if #hoverNode.intuitiveLeapLikesAffecting == 0 then
@@ -825,6 +825,10 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 	local travel = build.treeTab.travel and build.treeTab.travel.plan
 	local added = travel and travel.add or best and best.nodes
 	local removed = travel and travel.remove
+	if travel then
+		-- A hover preview would mix a second route into the proposed changes.
+		hoverPath, hoverDep = nil, nil
+	end
 	local function nodeIsHoverPathEndpoint(node)
 		if node == hoverNode or hoverPath[node] then
 			return true
@@ -1107,7 +1111,7 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 			end
 		else
 			local state
-			if self.showHeatMap or isAlloc or (not searching and node == hoverNode) or (self.traceMode and node == self.tracePath[#self.tracePath]) then
+			if self.showHeatMap or isAlloc or node == hoverNode or (self.traceMode and node == self.tracePath[#self.tracePath])then
 				-- Show node as allocated if it is being hovered over
 				-- Also if the heat map is turned on (makes the nodes more visible)
 				state = "alloc"
@@ -1168,7 +1172,7 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 				effect.height = node.targetSize["effect"].height
 			end
 			SetDrawLayer(nil, 15)
-			if isAlloc or (self.tracePath and isValueInArray(self.tracePath, node)) or (not searching and hoverNode and hoverNode.path and isValueInArray(hoverNode.path, node)) then
+			if isAlloc or (self.tracePath and isValueInArray(self.tracePath, node)) or (hoverNode and hoverNode.path and isValueInArray(hoverNode.path, node)) then
 				SetDrawColor(1, 1, 1)
 			else
 				SetDrawColor(1, 1, 1, 0.15)
@@ -2292,7 +2296,7 @@ function PassiveTreeViewClass:AddNodeTooltip(tooltip, node, build, incSmallPassi
 		else
 			tooltip:AddLine(14, "^7"..node.pathDist .. " points to node" .. (#node.intuitiveLeapLikesAffecting > 0 and " ^8(Can be allocated without pathing to it)" or ""))
 			tooltip:AddLine(14, colorCodes.TIP)
-			if #node.path > 1 and not (build.treeTab.travel or build.calcsTab.best) then
+			if #node.path > 1 then
 				-- Handy hint!
 				tooltip:AddLine(14, "Tip: To reach this node by a different path, hold Shift, then trace the path and click this node")
 			end
