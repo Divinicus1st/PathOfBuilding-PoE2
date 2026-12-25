@@ -30,8 +30,8 @@ $oldFiles = @{}
 foreach ($item in $old.PoBVersion.File) { $oldFiles[$item.name] = $item.sha1 }
 switch ($Branch) {
     'personal' {
-        $revision = '2a180ff691acb30c92793ba3ed6d2e2914f4beef'
-        $digest = 'bd7138c0cc57019d913a74b9c97e0d4d8db7212bb8c220b56c98311ab67d9c8c'
+        $revision = '98da2e1b82e53b252ea49938c7a8ece6903ae41b'
+        $digest = 'e18ba77b5aef76ddcfd9ef2b1479b9b4f0f41344237def4fec8b1b29b43d5621'
     }
     'optimize-tree' {
         $revision = 'bedb26c837d7890fde6058455c29cf155a777f2d'
@@ -157,7 +157,6 @@ try {
             $relative = if ($item.part -eq 'default') { $name } else { "src/$name" }
             $target = if ($sourceLayout) { Join-Path $root $relative } else { Join-Path $root $name }
             if (Test-Path -LiteralPath $target -PathType Leaf) {
-                if ($oldFiles[$name] -eq $item.sha1 -and !$previewHashes.ContainsKey($name) -and $name -notmatch '^(Classes/(CalcsTab|TreeTab|PassiveSpec|PassiveTreeView|DropDownControl|PowerReportListControl)|Modules/(Build|BuildDisplayStats|BestPassives|OptimizeAllocation|OptimizeTree|PassiveRoutes|CalcOffence|CalcDefence|CalcSections|Data|ConfigOptions|ModParser)|Data/ModCache)\.lua$') { continue }
                 $current = Get-PoBFileDigest $target
                 if ($current -eq $item.sha1) { continue }
                 if ($current -ne $oldFiles[$name] -and $current -notin $patchHashes -and $current -notin $previewHashes[$name]) {
@@ -169,9 +168,9 @@ try {
             if ((Get-PoBFileDigest $temp) -ne $item.sha1) { throw "Verification failed for $name." }
             $files[$target] = $temp
         }
-        # 0.28 split the two old shield tables by base type. Only retire unmodified files.
+        # Retire only unchanged shield tables and superseded experimental helpers.
         if ($version -eq '0.28.1') {
-            foreach ($name in 'Data/Bases/shield.lua','Data/Uniques/shield.lua') {
+            foreach ($name in 'Data/Bases/shield.lua','Data/Uniques/shield.lua','Modules/PassiveCPU.lua','Modules/PassivePool.lua','Modules/PassiveWorker.lua') {
                 $target = Join-Path $program $name
                 if ($oldFiles[$name] -and (Test-Path -LiteralPath $target -PathType Leaf) -and
                     (Get-PoBFileDigest $target) -eq $oldFiles[$name]) {
