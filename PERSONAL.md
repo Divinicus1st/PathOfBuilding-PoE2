@@ -64,6 +64,12 @@ Select **Increased Skill Effect Duration** under **Show Node Power**. The select
 
 For skills with a duration, the sidebar shows **Skill Duration** in seconds above the attack or cast rate. It uses the same primary duration as **Calcs**. Comparison tooltips show changes in seconds and percent, including the per-point change for a path.
 
+### Eye of Winter
+
+**Configuration → Eye of Winter → Shard hit** defaults to **First hit**. Each cast deals 400% more damage on the first hit against each enemy. Select **Subsequent hit** for later hits on that enemy from the same cast. The elemental ground and orb options apply to both.
+
+PoB calculates damage for one shard. The **Projectile Count** in **Calcs** is the number of shards fired per second. How many hit one enemy depends on positioning. With **Advanced Thaumaturgy**, **Calcs** also shows the return chance from gem quality.
+
 ### Blessing of the Moon
 
 Set **Calcs → View Skill Details → Enemies Frozen (8s)** to the number of different enemies you froze in the last eight seconds. This shares a value with **Configuration → When In Combat** and works before you allocate the passive. In combat, each enemy adds 8% increased Skill Effect Duration, up to 40% at five enemies. Leave it blank for zero.
@@ -78,6 +84,7 @@ Set **Calcs → View Skill Details → Enemies Frozen (8s)** to the number of di
 
 ## Bug fixes
 
+- **Damage conversion** now applies global conversion and gain to damage gained by the skill ([#2696](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/pull/2696)). For example, Call of the Brotherhood converts the lightning damage Eye of Winter gains from shocked ground to cold.
 - **Undoing weapon-set allocations** now clears the refunded passives' old set assignments. Previously, switching to the other set could make those passives show no benefit in tooltips, the heatmap and Show Best.
 
 ## Updating on Windows

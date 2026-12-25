@@ -2064,6 +2064,9 @@ return function(mod, flag, skill)
 ["base_projectile_speed_+%"] = {
 	mod("ProjectileSpeed", "INC", nil),
 },
+["eye_of_winter_first_hit_damage_+%_final"] = {
+	mod("Damage", "MORE", nil, ModFlag.Hit, 0, { type = "Condition", var = "EyeOfWinterSubsequentHit", neg = true }),
+},
 ["base_arrow_speed_+%"] = {
 	mod("ProjectileSpeed", "INC", nil, 0, KeywordFlag.Arrow),
 },
@@ -2191,6 +2194,9 @@ return function(mod, flag, skill)
 ["number_of_additional_forks_base"] = {
 	flag("ForkTwice"),
 	mod("ForkCountMax", "BASE", nil),
+},
+["projectile_return_%_chance"] = {
+	mod("ReturnChance", "BASE", nil),
 },
 ["active_skill_returning_projectile_damage_+%_final"] = {
 	mod("Damage", "MORE", nil, 0, 0, { type = "Condition", var = "ReturningProjectile" }),
