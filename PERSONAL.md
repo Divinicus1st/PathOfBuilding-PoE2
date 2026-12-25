@@ -1,8 +1,16 @@
 # Personal changes
 
-The `personal` branch builds on `optimize-tree`. The fork's `master` tracks the community release. Check it against the upstream `master` when an update is requested.
+The `personal` branch combines the [tree tools](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/pull/3032) with the personal features below. The fork's `master` tracks the community release.
 
 ## Personal additions
+
+### Background calculations
+
+**Show Node Power**, **Power Report**, **Show Best**, **Offense** and **Defense** share a pool of background workers. Small reports can finish on the main thread. **Pathing** uses the tree connections directly.
+
+On 64-bit Windows, PoB checks available memory at startup. Below 8 GiB it runs on the main thread. From 8 to under 12 GiB it uses up to four helpers. At 12 GiB and above it uses one fewer helper than the number of physical cores available to PoB. Windows schedules the work.
+
+By default, PoB preloads the helpers and keeps them available between searches. Enable **Options → Use less RAM** to start them on demand and release them when all calculations finish or are cancelled.
 
 ### Optimize: Pathing, Offense and Defense
 
@@ -66,7 +74,7 @@ Set **Calcs → View Skill Details → Enemies Frozen (8s)** to the number of di
 | --- | --- |
 | Per Point | Colours passives by the average gain along the path needed to reach them. |
 | Show Best / Allocate Best | Suggests a connected group of passives in green and lets you allocate it in one step. |
-| Optimize tree / Apply | Previews shorter routes in green and refunds in red. Keeps major passives and minor bonuses. Refunding travel nodes can cost attributes. |
+| Pathing / Apply | Previews shorter routes in green and refunds in red. Keeps major passives and minor bonuses. Refunding travel nodes can cost attributes. |
 
 ## Bug fixes
 

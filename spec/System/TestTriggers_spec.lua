@@ -28,6 +28,23 @@ describe("TestTriggers", function()
 			("expected %s, got %s"):format(tostring(expected), tostring(actual)))
 	end
 
+	-- Equal DPS alone would also pass if the source were calculated twice.
+	local function checkSingleSourcePass(source, calculate, override)
+		local calcs = build.calcsTab.calcs
+		local perform, passes = calcs.perform, 0
+		calcs.perform = function(env, ...)
+			if env.player.mainSkill.activeEffect.grantedEffect.name == source then
+				passes = passes + 1
+			end
+			return perform(env, ...)
+		end
+		local ok, result = pcall(calculate, override)
+		calcs.perform = perform
+		assert(ok, result)
+		assert.are.equal(1, passes, source)
+		return result
+	end
+
 	-- 100 Energy per second of base cast time, for skills without added total cast time
 	local function energyCost(skillId)
 		return 100 * data.skills[skillId].castTime
@@ -312,6 +329,37 @@ describe("TestTriggers", function()
 			assert.is_true(build.calcsTab.mainOutput.SkillTriggerRate > 0)
 		end)
 
+		for _, source in ipairs({ "Spark", "Lightning Arrow" }) do
+			it("reuses " .. source .. " for Full DPS and Comet after a passive change", function()
+				if source == "Lightning Arrow" then
+					build.itemsTab:CreateDisplayItemFromRaw("New Item\nShortbow\nAdds 50 to 100 Lightning Damage")
+					build.itemsTab:AddDisplayItem()
+					runCallback("OnFrame")
+				end
+				local groups = build.skillsTab.socketGroupList
+				build.skillsTab:PasteSocketGroup(source .. " 20/0  1")
+				groups[#groups].includeInFullDPS = true
+				build.skillsTab:PasteSocketGroup("Cast on Critical 20/0  1\nComet 20/0  1")
+				groups[#groups].includeInFullDPS = true
+				selectSkill(#groups, 2)
+				assert.are.equal("Cast on Critical's Trigger: " .. source, build.calcsTab.mainEnv.player.mainSkill.infoMessage)
+
+				local calculate, base = build.calcsTab:GetPowerCalculator({ stat = "FullDPS" })
+				local node = build.spec.nodes[630] -- Critical Damage
+				local override = { addNodes = { [node] = true } }
+				local tested = checkSingleSourcePass(source, calculate, override)
+				local ordinary = build.calcsTab:GetMiscCalculator()
+				local expected = ordinary(override, true, nil, true)
+				assert.is_true(tested.FullDPS > base.FullDPS)
+				assertNear(expected.FullDPS, tested.FullDPS)
+				assert.are.equal(2, #tested.SkillDPS)
+				for i, row in ipairs(expected.SkillDPS) do
+					assert.are.equal(row.name, tested.SkillDPS[i].name)
+					assertNear(row.dps, tested.SkillDPS[i].dps)
+				end
+			end)
+		end
+
 		it("gains Energy per Monster Power scaled by the hit's share of the Ailment Threshold", function()
 			setupCastOnCritical()
 			setConfig("monsterPower", 20)
@@ -387,7 +435,7 @@ describe("TestTriggers", function()
 	end)
 
 	describe("Spell on Melee Hit", function()
-		local function setupThundergodsWrath()
+		local function equipTriggerStaff()
 			build.itemsTab:CreateDisplayItemFromRaw([[
 				New Item
 				Wrapped Quarterstaff
@@ -395,6 +443,10 @@ describe("TestTriggers", function()
 			]])
 			build.itemsTab:AddDisplayItem()
 			runCallback("OnFrame")
+		end
+
+		local function setupThundergodsWrath()
+			equipTriggerStaff()
 			build.skillsTab:PasteSocketGroup("skillId:MeleeQuarterstaffPlayer Quarterstaff Strike 20/0  1")
 			runCallback("OnFrame")
 			build.skillsTab:PasteSocketGroup("skillId:MetaCastLightningSpellOnHitPlayer Thundergod's Wrath 20/0  1\nSpark 20/0  1")
@@ -406,6 +458,52 @@ describe("TestTriggers", function()
 			setupThundergodsWrath()
 			assert.are.equals("Thundergod's Wrath's Trigger: Quarterstaff Strike", build.calcsTab.mainEnv.player.mainSkill.infoMessage)
 			assert.is_true(build.calcsTab.mainOutput.SkillTriggerRate > 0)
+		end)
+
+		it("compares Full DPS passives with a melee source and two triggered spells", function()
+			equipTriggerStaff()
+			build.skillsTab:PasteSocketGroup("skillId:MeleeQuarterstaffPlayer Quarterstaff Strike 20/0  1")
+			build.skillsTab.socketGroupList[#build.skillsTab.socketGroupList].includeInFullDPS = true
+			build.skillsTab:PasteSocketGroup("skillId:MetaCastLightningSpellOnHitPlayer Thundergod's Wrath 20/0  1\nSpark 20/0  1\nArc 20/0  1")
+			build.skillsTab.socketGroupList[#build.skillsTab.socketGroupList].includeInFullDPS = true
+			setConfig("customMods", "Melee Weapon Attacks have Culling Strike")
+			selectSkill(groupIndex("Thundergod's Wrath, Spark, Arc"), 2)
+
+			local calcFunc, base = build.calcsTab:GetMiscCalculator()
+			local speedNode = build.spec.nodes[4536] -- Quarterstaff Speed
+			local cullNode = build.spec.nodes[20467] -- Culling Strike Threshold
+			local override = { addNodes = { [speedNode] = true, [cullNode] = true } }
+			local options = { fullDPSOnly = true, prepareTriggerHits = true }
+			local calculate = build.calcsTab:GetPowerCalculator({ stat = "FullDPS" })
+			local tested = checkSingleSourcePass("Quarterstaff Strike", calculate, override)
+			local expected = calcFunc(copyTable(override, true), true, { fullDPSOnly = true })
+			local ordinary = calcFunc(override, true, nil, true)
+
+			assert.is_true(base.FullDPS > 0)
+			assertNear(ordinary.FullDPS, tested.FullDPS)
+			assert.is_true(tested.FullDPS > base.FullDPS)
+			assertNear(expected.FullDPS, tested.FullDPS)
+			assertNear(expected.FullDotDPS, tested.FullDotDPS)
+			assertNear(base.FullDPS, calcFunc({ }, true, options).FullDPS)
+
+			local function skillRows(output)
+				local rows = { }
+				for _, skill in ipairs(output.SkillDPS) do
+					rows[skill.name] = skill
+				end
+				return rows
+			end
+			local baseRows = skillRows(base)
+			local expectedRows = skillRows(expected)
+			local testedRows = skillRows(tested)
+			for _, name in ipairs({ "Quarterstaff Strike", "Spark", "Arc", "Full Culling DPS" }) do
+				assert.is_true(testedRows[name].dps > baseRows[name].dps, name)
+				assertNear(expectedRows[name].dps, testedRows[name].dps)
+			end
+			assert.is_true(testedRows["Full Culling DPS"].dps / tested.FullDPS > baseRows["Full Culling DPS"].dps / base.FullDPS)
+			for _, name in ipairs({ "Spark", "Arc" }) do
+				assert.are.equal("Thundergod's Wrath", testedRows[name].trigger)
+			end
 		end)
 
 		it("gains 3 Energy per Monster Power scaled by the hit's share of the Ailment Threshold", function()

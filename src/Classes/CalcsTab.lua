@@ -500,6 +500,7 @@ end
 
 -- Build the calculation output tables
 function CalcsTabClass:BuildOutput(validateWeaponSets)
+	self:CancelPowerReportWorker()
 	self.powerBuildFlag = true
 
 	--[[
@@ -539,32 +540,225 @@ function CalcsTabClass:BuildOutput(validateWeaponSets)
 	
 	-- Retrieve calculator functions
 	local miscCalcFunc, miscCalcBase = self.calcs.getMiscCalculator(self.build)
+	self.optimizerWorker = nil
 	self.miscCalculator = { miscCalcFunc, miscCalcBase }
+end
+
+local reportStats = LoadModule("Modules/PowerReportStats")
+
+function CalcsTabClass:CanUsePowerReportWorkers(metric)
+	return main.powerReportPool and metric and not metric.ignoreForNodes and self.miscCalculator and
+		(metric.stat ~= nil or metric.combinedOffDef)
+end
+
+-- Estimate the remaining work from real jobs. Count calculator time only,
+-- excluding frames spent drawing the tree. Keep every result for the report.
+local function samplePowerJobs(jobs, calculate)
+	local elapsed, start = 0, GetTime()
+	for i, job in ipairs(jobs) do
+		job.output = calculate(job.override)
+		local slice = GetTime() - start
+		if slice >= powerBuilderFrameBudget then
+			elapsed = elapsed + slice
+			coroutine.yield()
+			if elapsed >= 150 then
+				return i, elapsed * (#jobs - i) / i
+			end
+			start = GetTime()
+		end
+	end
+	return #jobs, 0
+end
+
+-- A cancelled search can still be releasing its private calculators.
+-- Fall back to the local calculator if a helper fails to exit.
+local function waitForPowerWorkers(pool)
+	local start = GetTime()
+	while pool.IsStopping() do
+		if GetTime() - start > 15000 then return false end
+		coroutine.yield()
+	end
+	return true
+end
+
+local function startPowerWorker(self, metric, helpers, optimizer)
+	local start = GetTime()
+	local snapshot = self.build:SaveDB("power report", function()
+		if GetTime() - start >= 4 then
+			coroutine.yield()
+			start = GetTime()
+		end
+	end)
+	-- Saving may have yielded while a report took over the helpers.
+	if optimizer and (self.powerReportWorker or self.preparingPowerReport) then return end
+	if snapshot then
+		local _, base = self:GetMiscCalculator()
+		local baseline = reportStats.encode(base, metric)
+		return main.powerReportPool.Start(helpers, snapshot, metric.stat or "OffenceDefence", baseline, optimizer and metric)
+	end
+end
+
+local function createPowerBuilder(self, builder)
+	local metric = self.powerStat or data.powerStatList[1]
+	if self.powerReportWorker or not self:CanUsePowerReportWorkers(metric) or coroutine.running() then
+		return coroutine.create(builder)
+	end
+	local helpers = main.activePowerReportWorkers - 1
+	local pool = main.powerReportPool
+	local function prepareWorker(jobs, calculate)
+		local completed, remaining = samplePowerJobs(jobs, calculate)
+		-- Small reports can finish before the helpers load the build. Starting
+		-- fresh Lua states also costs more than reusing an existing pool.
+		local ready = pool.Ready()
+		if remaining < (ready == 0 and 5000 or 2500) then
+			return completed
+		end
+		if not waitForPowerWorkers(pool) then return completed end
+		self.preparingPowerReport = true
+		if pool.Ready() < helpers then
+			coroutine.yield("warm")
+		end
+		self.optimizerWorker = nil
+		self.powerReportWorker = startPowerWorker(self, metric, helpers)
+		self.preparingPowerReport = nil
+		if helpers >= 3 and not self.powerReportWorker then
+			error("Could not start Power Report workers.", 0)
+		end
+		return completed
+	end
+	return coroutine.create(function()
+		return builder(self, prepareWorker)
+	end)
+end
+
+local function nodeOverride(node)
+	return node.alloc and { removeNodes = { [node] = true } } or { addNodes = { [node] = true } }
+end
+
+local function pathOverride(node, path)
+	local nodes = { }
+	for _, pathNode in ipairs(path) do
+		nodes[pathNode] = true
+	end
+	return node.alloc and { removeNodes = nodes } or { addNodes = nodes }
+end
+
+-- The tooltip compares an item grant by ID, but allocated passives by node.
+function CalcsTabClass:GetNodeComparisonOverrides(node, path)
+	local granted = self.mainEnv.grantedPassives[node.id]
+	if granted and not node.alloc then
+		return { removeNodes = { [node.id] = true } }
+	end
+	local single = nodeOverride(node)
+	if not granted and path and #path > 1 and (node.alloc or #node.intuitiveLeapLikesAffecting == 0) then
+		return single, pathOverride(node, path)
+	end
+	return single
+end
+
+-- The timer belongs to one uninterrupted hover on the main tree. Start it
+-- even while the report is still preparing its snapshot.
+function CalcsTabClass:UpdatePowerReportHover(node, tracePath)
+	local report = self.powerReportWorker
+	local active = self.powerBuilder or (self.pathPowerWanted and self.pathPowerQueue)
+	if not node or not active or not (report or self.preparingPowerReport) then
+		self.powerReportHover = nil
+		if report then
+			report.hover = nil
+		end
+		return
+	end
+	local hover = self.powerReportHover
+	local path = node.alloc and node.depends or tracePath or node.path
+	if not hover or hover.node ~= node or hover.path ~= path or hover.allocMode ~= self.build.spec.allocMode then
+		hover = { node = node, path = path, allocMode = self.build.spec.allocMode, since = GetTime() }
+		self.powerReportHover = hover
+		if report then
+			report.hover = nil
+		end
+	end
+	if report and not hover.jobs and GetTime() - hover.since >= 100 then
+		hover.jobs = { self:GetNodeComparisonOverrides(node, path) }
+		hover.tried = { }
+		report.hover = hover
+	end
+	return hover
+end
+
+function CalcsTabClass:CancelPowerReportWorker()
+	self.preparingPowerReport = nil
+	self.powerReportHover = nil
+	if self.powerReportWorker then
+		self.powerReportWorker:Stop()
+		self.powerReportWorker = nil
+	end
+	-- Compare entries have their own CalcsTab and must not stop the live report.
+	if main.useLessRAM and main.powerReportPool and self == main.modes.BUILD.calcsTab then
+		main:ReleaseIdlePowerReportWorkers()
+	end
+	if self.powerBuilder then
+		self.powerBuilder = nil
+		self.powerBuilderProgress = nil
+		self.powerBuildFlag = true
+	end
+end
+
+local function emptyPowerMax()
+	return { singleStat = 0, offence = 0, offencePerPoint = 0, defence = 0, defencePerPoint = 0 }
 end
 
 -- Controls the coroutine that calculates node power
 function CalcsTabClass:BuildPower()
+	if self.build.buildFlag then
+		-- Switching specs and enabling the heat map can occur in the same frame.
+		self.powerMax = self.powerMax or emptyPowerMax()
+		return
+	end
 	if self.powerBuildFlag then
+		self:CancelPowerReportWorker()
 		self.powerBuildFlag = false
 		-- Hide stale results and cancel the search. The last completed selection
 		-- can still compete after its cost, connectivity and score are checked again.
 		self.best = self.best and { previous = self.best.nodes or self.best.previous, excluded = self.best.excluded, required = self.best.required }
 		self.powerMax = nil
+		self.powerBuilderInitialized = nil
 		self.pathPowerQueue = nil
-		self.powerBuilder = coroutine.create(self.PowerBuilder)
+		self.powerBuilder = createPowerBuilder(self, self.PowerBuilder)
+		self.powerBuilderProgress = nil
+		self.buildingPathPower = false
 	elseif not self.powerBuilder and self.pathPowerQueue and self.pathPowerWanted then
-		self.powerBuilder = coroutine.create(self.PathPowerBuilder)
+		self.powerBuilder = createPowerBuilder(self, self.PathPowerBuilder)
+		self.powerBuilderProgress = nil
+		self.buildingPathPower = true
 	end
 	if self.powerBuilder then
 		local res, errMsg = coroutine.resume(self.powerBuilder, self)
-		if launch.devMode and not res then
-			error(errMsg)
+		if not res then
+			-- A failed coroutine is also dead. Never publish a partial report or
+			-- restart a failing path queue on every frame.
+			self:CancelPowerReportWorker()
+			self.pathPowerQueue = nil
+			self.powerBuilderInitialized = nil
+			self.build.treeTab:FailPowerReport(errMsg)
+			return
 		end
-		if coroutine.status(self.powerBuilder) == "dead" then
+		if errMsg == "warm" then
+			-- The host can only launch helpers from the main frame.
+			main.powerReportPool.Warm(main.activePowerReportWorkers - 1)
+		elseif coroutine.status(self.powerBuilder) == "dead" then
 			self.powerBuilder = nil
-			if self.build.powerBuilderCallback then
-				self.build.powerBuilderCallback()
+			self.powerBuilderProgress = nil
+			local pathsPending = self.pathPowerQueue ~= nil and self.pathPowerWanted == true
+			if not pathsPending then
+				self:CancelPowerReportWorker()
 			end
+			if self.build.powerBuilderCallback then
+				self.build.powerBuilderCallback(pathsPending)
+			end
+		elseif self.build.powerBuilderProgressCallback then
+			-- A coroutine can yield while waiting for the helpers' results.
+			local progress = self.powerBuilderProgress
+			self.build.powerBuilderProgressCallback(progress and progress() or 0, self.buildingPathPower)
 		end
 	elseif self.best and not self.best.nodes then
 		local best = self.best
@@ -589,14 +783,6 @@ function CalcsTabClass:BuildPower()
 	end
 end
 
-local function pathNodeSet(path)
-	local nodes = { }
-	for _, node in ipairs(path) do
-		nodes[node] = true
-	end
-	return nodes
-end
-
 -- Nodes with the same modKey can still calculate differently: radius jewels only apply to the nodes
 -- in their radius, small, notable and ascendancy passives are scaled separately, and weapon set nodes add a condition
 local function powerCacheKey(env, node)
@@ -609,26 +795,130 @@ local function powerCacheKey(env, node)
 	return key
 end
 
-function CalcsTabClass:GetPowerCalculator()
-	local useFullDPS = self.powerStat and self.powerStat.stat == "FullDPS"
-	local calcFunc, calcBase = self:GetMiscCalculator()
-	if useFullDPS and calcBase.FullDPS then
-		-- Only the Full DPS roll-up is read, so the main skill pass can be skipped
-		local miscCalcFunc = calcFunc
-		local fastCalcOptions = { fullDPSOnly = true }
-		calcFunc = function(override) return miscCalcFunc(override, true, fastCalcOptions) end
-	else
-		-- Only the stats that read EHP pay for its estimations
-		local miscCalcFunc = calcFunc
-		local skipEHP = not (self.powerStat and self.powerStat.requiresEHP)
-		calcFunc = function(override) return miscCalcFunc(override, useFullDPS, nil, skipEHP) end
+-- Both the desktop and the helper calculate the same metric. Tooltip comparisons
+-- always use the unrestricted misc calculator instead.
+function CalcsTabClass:GetPowerCalculator(metric)
+	local calculate, base = self:GetMiscCalculator()
+	local full = metric and metric.stat == "FullDPS"
+	if full and base.FullDPS then
+		local options = { fullDPSOnly = true, prepareTriggerHits = true }
+		-- Don't retain the actor attached to extraJewelFuncs in a queued override.
+		return function(override) return calculate(copyTable(override, true), true, options) end, base
 	end
-	return calcFunc, calcBase, useFullDPS
+	local skipEHP = not (metric and metric.requiresEHP)
+	return function(override) return calculate(override, full, nil, skipEHP) end, base
+end
+
+-- Preserve traversal order for the heat map and use the first node for each
+-- distinct calculation, whether it runs locally or in a worker.
+local function planPowerReportNodes(self, distanceList)
+	local jobs, entries, cache = { }, { }, { }
+	local function add(node, key, distance)
+		local job = cache[key]
+		if not job then
+			job = { override = nodeOverride(node) }
+			cache[key] = job
+			t_insert(jobs, job)
+		end
+		t_insert(entries, { node = node, job = job, distance = distance })
+	end
+	for _, entry in ipairs(distanceList) do
+		if self.nodePowerMaxDepth and self.nodePowerMaxDepth < entry[1] then
+			break
+		end
+		for _, node in pairs(entry[2]) do
+			if node.alloc or entry[1] ~= 1000 or not node.ascendancyName then
+				local key = powerCacheKey(self.mainEnv, node)
+				add(node, node.alloc and key .. "_remove" or key, entry[1])
+			end
+		end
+	end
+	for _, node in pairs(self.build.spec.tree.clusterNodeMap) do
+		node.power = wipeTable(node.power)
+		if not node.alloc and node.modKey ~= "" and not self.mainEnv.grantedPassives[node.id] then
+			add(node, node.modKey)
+		end
+	end
+	return jobs, entries
+end
+
+local function powerEvaluator(self, jobs, calculate, prepareWorker)
+	local completed = prepareWorker and prepareWorker(jobs, calculate) or 0
+	local getCompleted
+	if self.powerReportWorker then
+		calculate, getCompleted = self.powerReportWorker:Evaluator(jobs, calculate, completed)
+	end
+	self.powerBuilderProgress = function()
+		local count = getCompleted and getCompleted() or completed
+		return #jobs > 0 and math.min(99, m_floor(count / #jobs * 100)) or 0
+	end
+	return function(job)
+		if job.output then return job.output end
+		local output = calculate(job.override)
+		completed = completed + 1
+		return output
+	end
 end
 
 function CalcsTabClass:GetBestPointBudget()
 	-- Only All uses the remaining points. Explicit ranges allow planning past the cap.
 	return self.nodePowerMaxDepth or self.build.remainingPassivePoints or 0
+end
+
+-- Use one calculator snapshot for successive optimizer batches on the same
+-- build. A Power Report has priority if the heat map starts while we search.
+function CalcsTabClass:PassiveBatch(metric)
+	metric = metric or self.powerStat or data.powerStatList[1]
+	if not coroutine.running() or not self:CanUsePowerReportWorkers(metric)
+		or self.powerReportWorker or self.preparingPowerReport then return end
+	local worker = self.optimizerWorker
+	local stat = metric.stat or "OffenceDefence"
+	if not worker or not worker:IsCurrent() or worker.stat ~= stat then
+		local pool, helpers = main.powerReportPool, main.activePowerReportWorkers - 1
+		if not waitForPowerWorkers(pool) or self.powerReportWorker or self.preparingPowerReport then return end
+		if pool.Ready() < helpers then
+			coroutine.yield(function() pool.Warm(helpers) end)
+		end
+		worker = startPowerWorker(self, metric, helpers, true)
+		self.optimizerWorker = worker
+		if not worker then return end
+	end
+	local calculate, original = self:GetPowerCalculator(metric)
+	return function(jobs, progress, base)
+		local results, start = { }, GetTime()
+		local evaluate = worker:Evaluator(jobs, calculate)
+		for i, job in ipairs(jobs) do
+			local output = evaluate(job.override)
+			if metric.stat then
+				results[i] = { self:CalculatePowerStat(metric, output, base or original), 0 }
+			else
+				results[i] = { self:CalculateCombinedOffDefStat(output, base or original) }
+			end
+			if GetTime() - start >= 8 then
+				if progress then progress(i / #jobs) else coroutine.yield() end
+				start = GetTime()
+			end
+		end
+		return results
+	end
+end
+
+local function batchAdditions(run, remove, base, spec)
+	if not run then return end
+	return function(trials, report)
+		local jobs = { }
+		for i, nodes in ipairs(trials) do
+			if spec then
+				-- The class-start search uses a temporary spec. Local fallback
+				-- calculations need the original nodes, just like serial scoring.
+				local add = { }
+				for node in pairs(nodes) do add[spec.nodes[node.id]] = true end
+				nodes = add
+			end
+			jobs[i] = { override = { addNodes = nodes, removeNodes = remove } }
+		end
+		return run(jobs, report, base)
+	end
 end
 
 -- With All, allocating part of the winning tree shouldn't change which plans
@@ -660,7 +950,8 @@ function CalcsTabClass:BestFromClassStart(budget, calcFunc, score, checkpoint, e
 	checkpoint(0)
 	fresh:SelectClass(spec.curClassId)
 	local base = calcFunc({ removeNodes = remove })
-	local function evaluate(nodes)
+	local function evaluate(nodes, raw)
+		if raw then return raw[1], raw[2] end
 		local add = { }
 		for node in pairs(nodes) do
 			add[spec.nodes[node.id]] = true
@@ -675,6 +966,19 @@ function CalcsTabClass:BestFromClassStart(budget, calcFunc, score, checkpoint, e
 			t_insert(candidates, node)
 		end
 	end
+	local batch = batchAdditions(self:PassiveBatch(), remove, base, spec)
+	if batch then
+		local keys, trials, seen = { }, { }, { }
+		for _, node in ipairs(candidates) do
+			local key = powerCacheKey(self.mainEnv, node)
+			if not seen[key] then
+				keys[#keys + 1], seen[key] = key, true
+				trials[#trials + 1] = { [spec.nodes[node.id]] = true }
+			end
+		end
+		local scores = batch(trials, function(p) checkpoint(share * 0.20 * p) end)
+		for i, key in ipairs(keys) do cache[key] = { singleStat = scores[i][1], defence = scores[i][2] } end
+	end
 	for i, node in ipairs(candidates) do
 		local key = powerCacheKey(self.mainEnv, node)
 		if not cache[key] then
@@ -686,7 +990,7 @@ function CalcsTabClass:BestFromClassStart(budget, calcFunc, score, checkpoint, e
 	end
 	local plan = findBestPassives(fresh, granted, budget + spent, evaluate, function(progress)
 		checkpoint(share * (0.20 + 0.80 * progress))
-	end, nil, nil, excluded)
+	end, nil, nil, excluded, nil, batch)
 	-- A different branch is already committed. Let the normal search respect it.
 	for node in pairs(remove) do
 		if not plan[fresh.nodes[node.id]] then
@@ -704,7 +1008,7 @@ function CalcsTabClass:BestFromClassStart(budget, calcFunc, score, checkpoint, e
 end
 
 function CalcsTabClass:BuildBestPassives(best)
-	local calcFunc, calcBase = self:GetPowerCalculator()
+	local calcFunc, calcBase = self:GetPowerCalculator(self.powerStat)
 	local budget = self:GetBestPointBudget()
 	local function score(output, base)
 		if self.powerStat and self.powerStat.stat then
@@ -722,8 +1026,13 @@ function CalcsTabClass:BuildBestPassives(best)
 		end
 		return count
 	end
-	local function evaluate(nodes)
-		local primary, defence, reinforcement = score(calcFunc({ addNodes = nodes }), calcBase)
+	local function evaluate(nodes, raw)
+		local primary, defence, reinforcement
+		if raw then
+			primary, defence, reinforcement = raw[1], raw[2], raw[3]
+		else
+			primary, defence, reinforcement = score(calcFunc({ addNodes = nodes }), calcBase)
+		end
 		if reinforcement then
 			local included = best.required and coverage(nodes) or 0
 			if not tied or included > tied.included or included == tied.included and (primary > tied.primary or primary == tied.primary and
@@ -762,7 +1071,8 @@ function CalcsTabClass:BuildBestPassives(best)
 	local function report(progress)
 		checkpoint(share and share + (1 - share) * progress or progress)
 	end
-	best.nodes, best.count = findBestPassives(self.build.spec, self.mainEnv.grantedPassives, budget, evaluate, report, best.previous, reference, best.excluded, required)
+	local batch = budget >= 8 and batchAdditions(self:PassiveBatch())
+	best.nodes, best.count = findBestPassives(self.build.spec, self.mainEnv.grantedPassives, budget, evaluate, report, best.previous, reference, best.excluded, required, batch)
 	if tied and best.count == budget and (not best.required or tied.included == coverage(best.nodes)) then
 		local primary, defence, reinforcement = score(calcFunc({ addNodes = best.nodes }), calcBase)
 		if primary == tied.primary and defence == tied.defence and reinforcement < tied.reinforcement then
@@ -774,18 +1084,13 @@ function CalcsTabClass:BuildBestPassives(best)
 end
 
 -- Estimate the offensive and defensive power of all unallocated nodes
-function CalcsTabClass:PowerBuilder()
-	local calcFunc, calcBase, useFullDPS = self:GetPowerCalculator()
-	local cache = { }
+function CalcsTabClass:PowerBuilder(prepareWorker)
+	local calcFunc, calcBase = self:GetPowerCalculator(self.powerStat)
 	-- Defer paths that are only needed by the report to PathPowerBuilder.
 	local pathQueue = { }
 	local distanceMap = { }
 	local distanceList = { }
-	local newPowerMax = {
-		singleStat = 0,
-		offence = 0,
-		defence = 0,
-	}
+	local newPowerMax = emptyPowerMax()
 	if not self.powerMax then
 		self.powerMax = newPowerMax
 	end
@@ -793,10 +1098,6 @@ function CalcsTabClass:PowerBuilder()
 		coroutine.yield()
 	end
 	
-	local start = GetTime()
-	local nodeIndex = 0
-	local total = 0
-
 	for nodeId, node in pairs(self.build.spec.nodes) do
 		wipeTable(node.power)
 		local needsPath = self.nodePowerPerPoint and not node.alloc
@@ -821,9 +1122,6 @@ function CalcsTabClass:PowerBuilder()
 				distanceMap[dist] = distanceMap[dist] or {}
 				distanceMap[dist][nodeId] = node
 				node.power.distance = dist
-				if (not self.nodePowerMaxDepth) or dist <= self.nodePowerMaxDepth then
-					total = total + 1
-				end
 			end
 		end
 	end
@@ -832,109 +1130,85 @@ function CalcsTabClass:PowerBuilder()
 	end
 	distanceMap = nil
 	table.sort(distanceList, function(a, b) return a[1] < b[1] end)
-	-- Count eligible cluster nodes
-	for _, node in pairs(self.build.spec.tree.clusterNodeMap) do
-		if not node.alloc and node.modKey ~= "" and not self.mainEnv.grantedPassives[node.id] then
-			total = total + 1
+	local jobs, entries = planPowerReportNodes(self, distanceList)
+	local evaluate = powerEvaluator(self, jobs, calcFunc, prepareWorker)
+	local perPointJobs = { }
+	local start = GetTime()
+	local function updateMaximum(node)
+		if not node.path or node.ascendancyName then return end
+		local power = node.power
+		if power.heatMapStat then
+			newPowerMax.singleStat = m_max(newPowerMax.singleStat, power.heatMapStat)
+		else
+			newPowerMax.offence = m_max(newPowerMax.offence, power.heatMapOffence)
+			newPowerMax.defence = m_max(newPowerMax.defence, power.heatMapDefence)
+		end
+	end
+	for _, entry in ipairs(entries) do
+		local node, distance = entry.node, entry.distance
+		local power, job = node.power, entry.job
+		local output = evaluate(job)
+		job.output = output
+		if self.powerStat and self.powerStat.stat and not self.powerStat.ignoreForNodes then
+			power.singleStat = self:CalculatePowerStat(self.powerStat, output, calcBase)
+			-- Cluster notables have a standalone score but no tree path.
+			if distance and node.alloc then
+				if node.depends and self.build.treeTab:IsPowerReportNode(node) then
+					power.pathPower = power.singleStat
+					if #node.depends > 1 then
+						power.pathPowerPending = true
+						t_insert(pathQueue, { node = node, override = pathOverride(node, node.depends) })
+					end
+				end
+			elseif distance then
+				power.heatMapStat = power.singleStat
+				if node.path and not node.ascendancyName then
+					if distance <= 1 then
+						power.pathPower = power.singleStat
+					elseif not self.nodePowerPerPoint and power.singleStat > 0 and self.build.treeTab:IsPowerReportNode(node) then
+						power.pathPowerPending = true
+						t_insert(pathQueue, { node = node, override = pathOverride(node, node.path) })
+					end
+				end
+			end
+		elseif distance and not node.alloc and not (self.powerStat and self.powerStat.ignoreForNodes) then
+			power.offence, power.defence = self:CalculateCombinedOffDefStat(output, calcBase)
+			power.singleStat = power.offence
+			power.heatMapOffence, power.heatMapDefence = power.offence, power.defence
+		end
+		if power.heatMapStat or power.heatMapOffence then
+			if self.nodePowerPerPoint and distance > 1 and node.path and (power.singleStat > 0 or (power.defence or 0) > 0) then
+				t_insert(perPointJobs, { node = node, override = pathOverride(node, node.path) })
+			else
+				updateMaximum(node)
+			end
+		end
+		if coroutine.running() and GetTime() - start > powerBuilderFrameBudget then
+			coroutine.yield()
+			start = GetTime()
 		end
 	end
 
-	for _, data in ipairs(distanceList) do
-		local distance, nodes = data[1], data[2]
-		if self.nodePowerMaxDepth and self.nodePowerMaxDepth < distance then
-			break
-		end
-		for nodeId, node in pairs(nodes) do
-			if not node.alloc and node.modKey ~= "" and not self.mainEnv.grantedPassives[nodeId] and not (distance == 1000 and node.ascendancyName) then
-				local key = powerCacheKey(self.mainEnv, node)
-				if not cache[key] then
-					cache[key] = calcFunc({ addNodes = { [node] = true } })
-				end
-				local output = cache[key]
-				-- The node itself determines which colours apply. The path determines their brightness.
-				local path = self.nodePowerPerPoint and distance > 1 and node.path
-				if self.powerStat and self.powerStat.stat and not self.powerStat.ignoreForNodes then
-					node.power.singleStat = self:CalculatePowerStat(self.powerStat, output, calcBase)
-					node.power.heatMapStat = node.power.singleStat
-					if path and node.power.singleStat > 0 then
-						local pathOutput = calcFunc({ addNodes = pathNodeSet(path) })
-						node.power.pathPower = self:CalculatePowerStat(self.powerStat, pathOutput, calcBase)
-						node.power.heatMapStat = node.power.pathPower / #path
-					end
-					if node.path and not node.ascendancyName then
-						newPowerMax.singleStat = m_max(newPowerMax.singleStat, node.power.heatMapStat)
-						if distance <= 1 then
-							node.power.pathPower = node.power.singleStat
-						elseif not path and node.power.singleStat > 0 and self.build.treeTab:IsPowerReportNode(node) then
-							-- The unallocated report only includes nodes with a positive standalone score.
-							node.power.pathPowerPending = true
-							t_insert(pathQueue, { node = node, override = { addNodes = pathNodeSet(node.path) } })
-						end
-					end
-				elseif not self.powerStat or not self.powerStat.ignoreForNodes then
-					node.power.offence, node.power.defence = self:CalculateCombinedOffDefStat(output, calcBase)
-					node.power.singleStat = node.power.offence
-					local offence, defence = node.power.offence, node.power.defence
-					if path and (offence > 0 or defence > 0) then
-						local pathOutput = calcFunc({ addNodes = pathNodeSet(path) })
-						local pathOffence, pathDefence = self:CalculateCombinedOffDefStat(pathOutput, calcBase)
-						offence = offence > 0 and pathOffence / #path or 0
-						defence = defence > 0 and pathDefence / #path or 0
-					end
-					node.power.heatMapOffence, node.power.heatMapDefence = offence, defence
-					if node.path and not node.ascendancyName then
-						newPowerMax.offence = m_max(newPowerMax.offence, offence)
-						newPowerMax.defence = m_max(newPowerMax.defence, defence)
-					end
-				end
-			elseif node.alloc and node.modKey ~= "" and not self.mainEnv.grantedPassives[nodeId] then
-				local key = powerCacheKey(self.mainEnv, node).."_remove"
-				if not cache[key] then
-					cache[key] = calcFunc({ removeNodes = { [node] = true } }, useFullDPS)
-				end
-				local output = cache[key]
-				if self.powerStat and self.powerStat.stat and not self.powerStat.ignoreForNodes then
-					node.power.singleStat = self:CalculatePowerStat(self.powerStat, output, calcBase)
-					if node.depends and self.build.treeTab:IsPowerReportNode(node) then
-						node.power.pathPower = node.power.singleStat
-						if #node.depends > 1 then
-							node.power.pathPowerPending = true
-							t_insert(pathQueue, { node = node, override = { removeNodes = pathNodeSet(node.depends) } })
-						end
-					end
-				end
+	-- Identical passives can have different routes. Score each route separately,
+	-- reusing the workers and only colouring stats improved by the node itself.
+	if perPointJobs[1] then
+		self.buildingPathPower = true
+		self.powerBuilderProgress = nil
+		local evaluatePath = powerEvaluator(self, perPointJobs, calcFunc, not self.powerReportWorker and prepareWorker or nil)
+		for _, job in ipairs(perPointJobs) do
+			local node = job.node
+			local power, cost = node.power, #node.path
+			local output = evaluatePath(job)
+			if power.heatMapStat then
+				power.pathPower = self:CalculatePowerStat(self.powerStat, output, calcBase)
+				power.heatMapStat = power.pathPower / cost
+			else
+				local offence, defence = self:CalculateCombinedOffDefStat(output, calcBase)
+				power.heatMapOffence = power.offence > 0 and offence / cost or 0
+				power.heatMapDefence = power.defence > 0 and defence / cost or 0
 			end
-			nodeIndex = nodeIndex + 1
+			updateMaximum(node)
 			if coroutine.running() and GetTime() - start > powerBuilderFrameBudget then
-				if self.build.powerBuilderProgressCallback then
-					self.build.powerBuilderProgressCallback(m_floor(nodeIndex/total*100))
-				end
-				coroutine.yield()
-				start = GetTime()
-			end
-		end
-	end
-
-	-- Calculate the impact of every cluster notable
-	-- used for the power report screen
-	for nodeName, node in pairs(self.build.spec.tree.clusterNodeMap) do
-		if not node.power then
-			node.power = {}
-		end
-		wipeTable(node.power)
-		if not node.alloc and node.modKey ~= "" and not self.mainEnv.grantedPassives[nodeId] then
-			if not cache[node.modKey] then
-				cache[node.modKey] = calcFunc({ addNodes = { [node] = true } }, useFullDPS)
-			end
-			local output = cache[node.modKey]
-			if self.powerStat and self.powerStat.stat and not self.powerStat.ignoreForNodes then
-				node.power.singleStat = self:CalculatePowerStat(self.powerStat, output, calcBase)
-			end
-			nodeIndex = nodeIndex + 1
-			if coroutine.running() and GetTime() - start > powerBuilderFrameBudget then
-				if self.build.powerBuilderProgressCallback then
-					self.build.powerBuilderProgressCallback(m_floor(nodeIndex/total*100))
-				end
 				coroutine.yield()
 				start = GetTime()
 			end
@@ -943,23 +1217,20 @@ function CalcsTabClass:PowerBuilder()
 	self.powerMax = newPowerMax
 	self.powerBuilderInitialized = true
 	if pathQueue[1] then
-		self.pathPowerQueue = { list = pathQueue, calcFunc = calcFunc, calcBase = calcBase, useFullDPS = useFullDPS }
+		self.pathPowerQueue = { list = pathQueue, calcFunc = calcFunc, calcBase = calcBase }
 	end
-	-- ConPrintf("Power Build time: %d ms", GetTime() - timer_start)
 end
 
 -- Calculate the power of allocating (or removing) the whole path to each node queued by PowerBuilder
-function CalcsTabClass:PathPowerBuilder()
+function CalcsTabClass:PathPowerBuilder(prepareWorker)
 	local queue = self.pathPowerQueue
+	local evaluate = powerEvaluator(self, queue.list, queue.calcFunc, prepareWorker)
 	local start = GetTime()
-	for index, entry in ipairs(queue.list) do
+	for _, entry in ipairs(queue.list) do
 		local power = entry.node.power
-		power.pathPower = self:CalculatePowerStat(self.powerStat, queue.calcFunc(entry.override, queue.useFullDPS), queue.calcBase)
+		power.pathPower = self:CalculatePowerStat(self.powerStat, evaluate(entry), queue.calcBase)
 		power.pathPowerPending = nil
 		if coroutine.running() and GetTime() - start > powerBuilderFrameBudget then
-			if self.build.powerBuilderProgressCallback then
-				self.build.powerBuilderProgressCallback(m_floor(index / #queue.list * 100), true)
-			end
 			coroutine.yield()
 			start = GetTime()
 		end
