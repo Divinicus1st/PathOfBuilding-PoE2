@@ -66,9 +66,9 @@ For skills with a duration, the sidebar shows **Skill Duration** in seconds abov
 
 ### Eye of Winter
 
-**Configuration → Eye of Winter → Shard hit** defaults to **First hit**. Each cast deals 400% more damage on the first hit against each enemy. Select **Subsequent hit** for later hits on that enemy from the same cast. The elemental ground and orb options apply to both.
+In **Configuration → Eye of Winter → Shard hits per cast**, enter how many shards hit the same enemy, including the first hit and any returning shards. The default is one. The first hit of each cast deals 400% more damage. **Average Hit** averages the hits, and **Hit DPS** counts all of them.
 
-PoB calculates damage for one shard. The **Projectile Count** in **Calcs** is the number of shards fired per second. How many hit one enemy depends on positioning. With **Advanced Thaumaturgy**, **Calcs** also shows the return chance from gem quality.
+**Projectile Count** in **Calcs** shows the number of shards fired per second. How many hit one enemy depends on positioning. With **Advanced Thaumaturgy**, **Calcs** also shows the return chance from gem quality.
 
 ### Blessing of the Moon
 

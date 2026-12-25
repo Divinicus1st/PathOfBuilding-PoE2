@@ -307,12 +307,11 @@ local configSettings = {
 		modList:NewMod("Condition:AffectedByGloriousMadness", "FLAG", true, "Config")
 	end },
 	{ label = "Eye of Winter:", ifSkill = "Eye of Winter" },
-	{ var = "eyeOfWinterHit", type = "list", label = "Shard hit:", ifSkill = "Eye of Winter",
-		list = { { val = "FIRST", label = "First hit" }, { val = "SUBSEQUENT", label = "Subsequent hit" } },
-		tooltip = "Each cast deals more damage on its first hit against each enemy. Choose Subsequent hit for later shards from the same cast hitting that enemy.\nProjectile Count is the number of shards fired per second. PoB calculates damage for one shard.",
+	{ var = "eyeOfWinterHits", type = "count", label = "Shard hits per cast:", ifSkill = "Eye of Winter", defaultPlaceholderState = 1,
+		tooltip = "How many shards hit the same enemy per cast, including the first hit and any returning shards. Only the first hit gets the damage bonus.\nAverage Hit averages these hits. DPS includes all of them. Leave blank for one hit.",
 		apply = function(val, modList, enemyModList)
-			if val == "SUBSEQUENT" then
-				modList:NewMod("Condition:EyeOfWinterSubsequentHit", "FLAG", true, "Config")
+			if val >= 2 then
+				modList:NewMod("SkillData", "LIST", { key = "eyeOfWinterHits", value = math.floor(val) }, "Config", { type = "SkillId", skillId = "EyeOfWinterPlayer" })
 			end
 		end
 	},

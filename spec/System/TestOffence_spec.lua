@@ -81,20 +81,23 @@ describe("TestOffence", function()
 		assert.are.equal(normalDPS, calcFunc(normalOverride, true, options).FullDPS)
 	end)
 
-	it("applies Eye of Winter's first-hit bonus only to the first shard hitting an enemy", function()
+	it("counts all Eye of Winter hits per cast but boosts only the first hit", function()
 		build.skillsTab:PasteSocketGroup("Eye of Winter 20/0  1")
 		build.configTab.input.eyeOfWinterLightning = true
 		build.configTab:BuildModList()
 		runCallback("OnFrame")
 		local firstHit = build.calcsTab.mainOutput.AverageHit
+		local firstDPS = build.calcsTab.mainOutput.TotalDPS
 
-		build.configTab.input.eyeOfWinterHit = "SUBSEQUENT"
+		build.configTab.input.eyeOfWinterHits = 3
 		build.configTab:BuildModList()
 		runCallback("OnFrame")
-		local laterHit = build.calcsTab.mainOutput.AverageHit
 
-		assert.is_true(laterHit > 0)
-		assert.near(laterHit * 5, firstHit, 0.000001)
+		-- One hit at 5x damage and two at 1x give 7/5 of the single-hit total.
+		local output = build.calcsTab.mainOutput
+		assert.is_true(firstHit > 0 and firstDPS > 0)
+		assert.near(firstHit * 7 / 15, output.AverageHit, 0.000001)
+		assert.near(firstDPS * 7 / 5, output.TotalDPS, 0.000001)
 	end)
 
 	it("uses skill-gained damage for both global conversion and global gain", function()

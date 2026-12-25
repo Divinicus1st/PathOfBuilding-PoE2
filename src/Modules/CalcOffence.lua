@@ -4257,6 +4257,9 @@ function calcs.offence(env, actor, activeSkill)
 		end
 
 		output.DpsMultiplier = ( skillData.dpsMultiplier or 1 ) * calcLib.mod(skillModList, skillCfg, "DPS") * output.AftershockEffect
+		if skillData.eyeOfWinterHits then
+			output.DpsMultiplier = output.DpsMultiplier * skillData.eyeOfWinterHits
+		end
 		-- Triggered skills that keep hitting for their duration overlap instead of replacing each other
 		if skillData.triggerOverlapsDuration and skillData.triggerRate and globalOutput.Duration then
 			globalOutput.TriggerOverlaps = skillData.triggerRate * globalOutput.Duration
@@ -4409,11 +4412,25 @@ function calcs.offence(env, actor, activeSkill)
 				local damageTypeHitMin, damageTypeHitMax, damageTypeHitAvg, damageTypeLuckyChance, damageTypeHitAvgLucky, damageTypeHitAvgNotLucky = 0, 0, 0, 0, 0
 				if skillFlags.hit and canDeal[damageType] then
 					damageTypeHitMin, damageTypeHitMax = calcDamage(activeSkill, output, cfg, pass == 2 and breakdown and breakdown[damageType], damageType, 0)
+					if skillData.eyeOfWinterHits and damageTypeHitMax > 0 then
+						-- Round the first and later hits separately before averaging. The hit rate counts all shards.
+						local hits = skillData.eyeOfWinterHits
+						cfg.skillCond.EyeOfWinterSubsequentHit = true
+						local laterMin, laterMax = calcDamage(activeSkill, output, cfg, nil, damageType, 0)
+						cfg.skillCond.EyeOfWinterSubsequentHit = nil
+						if pass == 2 and breakdown then
+							t_insert(breakdown[damageType], s_format("%d to %d ^8(first shard hit)", damageTypeHitMin, damageTypeHitMax))
+							t_insert(breakdown[damageType], s_format("+ %d x (%d to %d) ^8(subsequent shard hits)", hits - 1, laterMin, laterMax))
+							t_insert(breakdown[damageType], s_format("/ %d ^8(shard hits per cast)", hits))
+						end
+						damageTypeHitMin = (damageTypeHitMin + (hits - 1) * laterMin) / hits
+						damageTypeHitMax = (damageTypeHitMax + (hits - 1) * laterMax) / hits
+					end
 					if pass == 2 and breakdown and skillData.unscalableDamage then
 						breakdown[damageType] = { damageTypes = { }, s_format("%g to %g ^8(unscalable hit damage)", damageTypeHitMin, damageTypeHitMax) }
 					elseif pass == 2 and breakdown then
 						t_insert(breakdown[damageType], "Hit damage:")
-						t_insert(breakdown[damageType], s_format("%d to %d ^8(total damage)", damageTypeHitMin, damageTypeHitMax))
+						t_insert(breakdown[damageType], s_format(skillData.eyeOfWinterHits and "%.2f to %.2f ^8(average per shard)" or "%d to %d ^8(total damage)", damageTypeHitMin, damageTypeHitMax))
 						if output.DoubleDamageEffect ~= 0 then
 							if output.TripleDamageEffect ~= 0 then
 								t_insert(breakdown[damageType], s_format("x %.2f ^8(1 + %.2f + %.2f multiplier from %.1f%% chance to deal double damage and %d%% chance to deal triple damage)", 1 + output.DoubleDamageEffect + output.TripleDamageEffect, output.DoubleDamageEffect, output.TripleDamageEffect, output.DoubleDamageChance, output.TripleDamageChance))
@@ -4601,7 +4618,7 @@ function calcs.offence(env, actor, activeSkill)
 						end
 					end
 					if pass == 2 and breakdown then
-						t_insert(breakdown[damageType], s_format("= %d to %d", damageTypeHitMin, damageTypeHitMax))
+						t_insert(breakdown[damageType], s_format(skillData.eyeOfWinterHits and "= %.2f to %.2f" or "= %d to %d", damageTypeHitMin, damageTypeHitMax))
 					end
 				else
 					if breakdown then
@@ -5142,6 +5159,10 @@ function calcs.offence(env, actor, activeSkill)
 			}
 		end
 		local dpsMultiplier = output.DpsMultiplier
+		if skillData.eyeOfWinterHits then
+			t_insert(breakdown.TotalDPS, s_format("x %d ^8(shard hits per cast)", skillData.eyeOfWinterHits))
+			dpsMultiplier = dpsMultiplier / skillData.eyeOfWinterHits
+		end
 		if output.AftershockEffect and output.AftershockEffect ~= 1 then
 			t_insert(breakdown.TotalDPS, s_format("x %.2f ^8(%d%% Surpassing chance to cause an Aftershock)", output.AftershockEffect, output.AftershockChance))
 			dpsMultiplier = round(dpsMultiplier / output.AftershockEffect, 4)
