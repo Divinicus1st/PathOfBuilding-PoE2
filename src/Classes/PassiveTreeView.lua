@@ -227,6 +227,81 @@ function PassiveTreeViewClass:GetCompareNodeColor(node, compareNode, spec, build
 	return 1, 1, 1
 end
 
+-- SimpleGraphic needs all commands each frame, even when only a jewel ring
+-- rotates. Save the final coordinates, colours and layers on the first timer
+-- tick so subsequent ticks can skip visiting every group, connector and node.
+local function recordDraw(commands, draw)
+	local operations = { }
+	return function(...)
+		-- A flat buffer avoids allocating a table per draw. Preserve nils
+		-- (layers and optional texture coordinates) by saving the arity.
+		local start, n = commands.size + 1, select("#", ...)
+		operations[n] = operations[n] or { draw = draw, count = n }
+		commands[start] = operations[n]
+		for i = 1, n do
+			commands[start + i] = select(i, ...)
+		end
+		commands.size = start + n
+		return draw(...)
+	end
+end
+
+-- Most frames contain tens of thousands of calls. Keep the common argument
+-- counts explicit so LuaJIT can trace the loop without unpacking every call.
+local function replayDraw(c)
+	local i = 1
+	while i <= c.size do
+		local op = c[i]
+		local draw, n = op.draw, op.count
+		if n == 1 then
+			draw(c[i + 1])
+		elseif n == 2 then
+			draw(c[i + 1], c[i + 2])
+		elseif n == 3 then
+			draw(c[i + 1], c[i + 2], c[i + 3])
+		elseif n == 4 then
+			draw(c[i + 1], c[i + 2], c[i + 3], c[i + 4])
+		elseif n == 5 then
+			draw(c[i + 1], c[i + 2], c[i + 3], c[i + 4], c[i + 5])
+		elseif n == 6 then
+			draw(c[i + 1], c[i + 2], c[i + 3], c[i + 4], c[i + 5], c[i + 6])
+		elseif n == 10 then
+			draw(c[i + 1], c[i + 2], c[i + 3], c[i + 4], c[i + 5], c[i + 6], c[i + 7], c[i + 8], c[i + 9], c[i + 10])
+		elseif n == 17 then
+			draw(c[i + 1], c[i + 2], c[i + 3], c[i + 4], c[i + 5], c[i + 6], c[i + 7], c[i + 8], c[i + 9], c[i + 10],
+				c[i + 11], c[i + 12], c[i + 13], c[i + 14], c[i + 15], c[i + 16], c[i + 17])
+		else
+			draw(unpack(c, i + 1, i + n))
+		end
+		i = i + n + 1
+	end
+end
+
+-- Draws the given asset at the given position
+local function drawAsset(DrawImage, data, x, y, scale, isHalf)
+	if not data or not data.found then
+		return
+	end
+	if data.width == 0 then
+		data.width, data.height = data.handle:ImageSize()
+		if data.width == 0 then
+			return
+		end
+	end
+	local width = data.width * scale
+	local height = data.height * scale
+	if isHalf then
+		DrawImage(data.handle, x - width, y - height * 2, width * 2, height * 2)
+		DrawImage(data.handle, x - width, y, width * 2, height * 2, 0, 1, 1, 0)
+	else
+		if data[2] then
+			DrawImage(data.handle, x - width, y - height, width * 2, height * 2, data[1], data[2], data[3], data[4], data[5] or 1)
+		else
+			DrawImage(data.handle, x - width, y - height, width * 2, height * 2, data[1])
+		end
+	end
+end
+
 ---@param build Build
 ---@param viewPort any
 ---@param inputEvents any
@@ -710,7 +785,7 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 		bg.width =  class.background.width
 		bg.height = class.background.height
 
-		self:DrawAsset(bg, scrX, scrY, scale)
+		drawAsset(DrawImage, bg, scrX, scrY, scale)
 
 		-- calculate rotation with quad
 		local startNode = spec.nodes[class.startNodeId]
@@ -723,7 +798,7 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 
 		treeCenter.width = class.background['bg'].width
 		treeCenter.height = class.background['bg'].height
-		self:DrawAsset(treeCenter, scrX, scrY, scale)
+		drawAsset(DrawImage, treeCenter, scrX, scrY, scale)
 	end
 
 	-- draw ascendancies
@@ -746,8 +821,32 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 			else
 				SetDrawColor(0.5, 0.5, 0.5)
 			end
-			self:DrawAsset(bg, scrX, scrY, scale)
+			drawAsset(DrawImage, bg, scrX, scrY, scale)
 		end
+	end
+
+	local cache = main.treeDrawCache
+	if cache then
+		if build.treeTab.viewer ~= self or hoverNode or self.traceMode or self.dragging then
+			main.treeDrawCache = nil
+			cache = nil
+		elseif cache.commands and cache.spec == spec and cache.revision == build.outputRevision
+			and cache.scale == scale and cache.x == offsetX and cache.y == offsetY then
+			replayDraw(cache.commands)
+			self:DrawJewelRadii(build, viewPort, hoverNode, scale, treeToScreen)
+			return
+		end
+	end
+
+	local DrawImage, DrawImageQuad, SetDrawColor, SetDrawLayer = DrawImage, DrawImageQuad, SetDrawColor, SetDrawLayer
+	if cache then
+		cache.spec, cache.revision = spec, build.outputRevision
+		cache.scale, cache.x, cache.y = scale, offsetX, offsetY
+		cache.commands = { size = 0 }
+		DrawImage = recordDraw(cache.commands, DrawImage)
+		DrawImageQuad = recordDraw(cache.commands, DrawImageQuad)
+		SetDrawColor = recordDraw(cache.commands, SetDrawColor)
+		SetDrawLayer = recordDraw(cache.commands, SetDrawLayer)
 	end
 
 	local function renderGroup(group)
@@ -757,7 +856,7 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 			if group.background.offsetX and group.background.offsetY then
 				scrX, scrY = treeToScreen(group.x + group.background.offsetX, group.y + group.background.offsetY)
 			end
-			self:DrawAsset(bgAsset, scrX, scrY, scale * tree.scaleImage, group.background.isHalfImage ~= nil)
+			drawAsset(DrawImage, bgAsset, scrX, scrY, scale * tree.scaleImage, group.background.isHalfImage ~= nil)
 		end
 	end
 
@@ -1156,7 +1255,7 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 			else
 				SetDrawColor(1,1,1, 0.15)
 			end
-			self:DrawAsset(effect, scrX, scrY, scale)
+			drawAsset(DrawImage, effect, scrX, scrY, scale)
 			SetDrawColor(1, 1, 1)
 			SetDrawLayer(nil, 25)
 		end
@@ -1166,7 +1265,7 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 			local overlayImage = tree:GetAssetByName(overlay)
 			overlayImage.width = node.targetSize["overlay"].width
 			overlayImage.height = node.targetSize["overlay"].height
-			self:DrawAsset(overlayImage, scrX, scrY, scale)
+			drawAsset(DrawImage, overlayImage, scrX, scrY, scale)
 			overlay = nil
 		end
 
@@ -1179,13 +1278,13 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 			end
 			if node.type == "Socket" and hoverDep and hoverDep[node] then
 				SetDrawColor(1, 0, 0);
-				self:DrawAsset(base, scrX, scrY, scale)
+				drawAsset(DrawImage, base, scrX, scrY, scale)
 				SetDrawColor(1, 1, 1);
 			elseif node.type == "Socket" then
-				self:DrawAsset(base, scrX, scrY, scale)
+				drawAsset(DrawImage, base, scrX, scrY, scale)
 			elseif node.type == "OnlyImage" then
 				SetDrawColor(1,1,1, 0.15)
-				self:DrawAsset(base, scrX, scrY, scale)
+				drawAsset(DrawImage, base, scrX, scrY, scale)
 			else
 
 				local shouldFadeOut = not self.showHeatMap
@@ -1196,7 +1295,7 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 					SetDrawColor(halfGray)
 				end
 
-				self:DrawAsset(base, scrX, scrY, scale)
+				drawAsset(DrawImage, base, scrX, scrY, scale)
 
 				if shouldFadeOut then
 					SetDrawColor(1, 1, 1, 1);
@@ -1261,7 +1360,7 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 			if not self.showHeatMap and not launch.devModeAlt and not node.alloc and (node.type == "AscendClassStart" or node.type == "ClassStart") then
 				SetDrawColor(halfGray)
 			end
-			self:DrawAsset(overlayImage, scrX, scrY, scale)
+			drawAsset(DrawImage, overlayImage, scrX, scrY, scale)
 			if not self.showHeatMap and not launch.devModeAlt and not node.alloc and (node.type == "AscendClassStart" or node.type == "ClassStart") then
 				SetDrawColor(1, 1, 1)
 			elseif allocModeColor then
@@ -1275,7 +1374,7 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 			if numberImage then
 				numberImage.width = node.targetSize["number"].width
 				numberImage.height = node.targetSize["number"].height
-				self:DrawAsset(numberImage, scrX, scrY, scale)
+				drawAsset(DrawImage, numberImage, scrX, scrY, scale)
 			end
 		end
 
@@ -1370,6 +1469,12 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 		::continueNode::
 	end
 
+	self:DrawJewelRadii(build, viewPort, hoverNode, scale, treeToScreen)
+end
+
+function PassiveTreeViewClass:DrawJewelRadii(build, viewPort, hoverNode, scale, treeToScreen)
+	local spec = build.spec
+	local tree = spec.tree
 	-- Draw ring overlays for jewel sockets
 	local function drawJewelRadius(jewel, scrX, scrY, tint, jewelSpec)
 		-- Use the spec the ring belongs to, so compared trees can differ (e.g. Baryanic Leylines)
@@ -1477,31 +1582,6 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 					self:DrawImageRotated(viewPort, self.jewelShadedOuterRingFlipped, keyX, keyY, outerSize * 2, outerSize * 2, 0.7)
 				end
 			end
-		end
-	end
-end
-
--- Draws the given asset at the given position
-function PassiveTreeViewClass:DrawAsset(data, x, y, scale, isHalf)
-	if not data or not data.found then
-		return
-	end
-	if data.width == 0 then
-		data.width, data.height = data.handle:ImageSize()
-		if data.width == 0 then
-			return
-		end
-	end
-	local width = data.width * scale
-	local height = data.height * scale
-	if isHalf then
-		DrawImage(data.handle, x - width, y - height * 2, width * 2, height * 2)
-		DrawImage(data.handle, x - width, y, width * 2, height * 2, 0, 1, 1, 0)
-	else
-		if data[2] then
-			DrawImage(data.handle, x - width, y - height, width * 2, height * 2, data[1], data[2], data[3], data[4], data[5] or 1)
-		else
-			DrawImage(data.handle, x - width, y - height, width * 2, height * 2, data[1])
 		end
 	end
 end

@@ -375,22 +375,27 @@ end
 -- SimpleGraphic still runs Lua to build the draw list for an unchanged frame.
 -- Wait for input without pumping messages here. The runtime owns event dispatch.
 local waitForInput
-if jit and jit.os == "Windows" and GetAsyncCount then
+-- HeadlessWrapper supplies its own callback table and has no window to wake.
+if jit and jit.os == "Windows" and GetAsyncCount and not rawget(_G, "__callbackTable__") then
 	local ok, wait = pcall(function()
 		local ffi = require("ffi")
 		ffi.cdef[[
 			unsigned long __stdcall MsgWaitForMultipleObjectsEx(unsigned long, const void *, unsigned long, unsigned long, unsigned long);
 		]]
 		local user32 = ffi.load("user32")
-		local allInput, inputAvailable, infinite = 0x04FF, 0x04, 0xFFFFFFFF
+		local allInput, inputAvailable, infinite, waitTimeout = 0x04FF, 0x04, 0xFFFFFFFF, 0x102
 		return function(timeout)
-			user32.MsgWaitForMultipleObjectsEx(0, nil, timeout or infinite, allInput, inputAvailable)
+			return user32.MsgWaitForMultipleObjectsEx(0, nil, timeout or infinite, allInput, inputAvailable) == waitTimeout
 		end
 	end)
 	if ok then waitForInput = wait end
 end
 
 local function waitOnIdleTree(self, width, height)
+	-- Only consecutive timer ticks can reuse the static part of the tree.
+	-- Any input, window message or pending work invalidates the draw list.
+	local previousDraw = self.treeDrawCache
+	self.treeDrawCache = nil
 	local build = self.mode == "BUILD" and self.modes.BUILD
 	-- Finish a frame after any queued work drains. For example, an image can
 	-- finish loading between frames, or a button can change the tree after draw.
@@ -432,7 +437,12 @@ local function waitOnIdleTree(self, width, height)
 		local nextBlink = 500 - (GetTime() - tree.selControl.blinkStart) % 500
 		timeout = math.min(timeout or nextBlink, nextBlink)
 	end
-	waitForInput(timeout)
+	if waitForInput(timeout) and (self.animating or tree.selControl) then
+		local newX, newY = GetCursorPos()
+		if newX == x and newY == y then
+			self.treeDrawCache = previousDraw or { }
+		end
+	end
 end
 
 function main:OnFrame()
