@@ -1384,10 +1384,10 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 				if keystone and keystone.x and keystone.y then
 					innerSize = 150 * scale
 					local keyX, keyY = treeToScreen(keystone.x, keystone.y)
-					self:DrawImageRotated(self.jewelShadedOuterRing, keyX, keyY, outerSize * 2, outerSize * 2, -0.7)
-					self:DrawImageRotated(self.jewelShadedOuterRingFlipped, keyX, keyY, outerSize * 2, outerSize * 2, 0.7)
-					self:DrawImageRotated(self.jewelShadedInnerRing, keyX, keyY, innerSize * 2, innerSize * 2, -0.7)
-					self:DrawImageRotated(self.jewelShadedInnerRingFlipped, keyX, keyY, innerSize * 2, innerSize * 2, 0.7)
+					self:DrawImageRotated(viewPort, self.jewelShadedOuterRing, keyX, keyY, outerSize * 2, outerSize * 2, -0.7)
+					self:DrawImageRotated(viewPort, self.jewelShadedOuterRingFlipped, keyX, keyY, outerSize * 2, outerSize * 2, 0.7)
+					self:DrawImageRotated(viewPort, self.jewelShadedInnerRing, keyX, keyY, innerSize * 2, innerSize * 2, -0.7)
+					self:DrawImageRotated(viewPort, self.jewelShadedInnerRingFlipped, keyX, keyY, innerSize * 2, innerSize * 2, 0.7)
 				end
 			end
 		elseif jewel.jewelData and jewel.jewelData.conqueredBy and jewel.jewelData.conqueredBy.conqueror and jewel.jewelData.conqueredBy.conqueror.type then
@@ -1401,13 +1401,13 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 				circle1 = tree:GetAssetByName("art/textures/interface/2d/2dart/uiimages/ingame/".. conqueror .."/".. conqueror .."passiveskillscreenjewelcircle1.dds")
 				circle2 = circle1
 			end
-			self:DrawImageRotated(circle1.handle, scrX, scrY, outerSize * 2, outerSize * 2, -0.7, circle1)
-			self:DrawImageRotated(circle2.handle, scrX, scrY, outerSize * 2, outerSize * 2, 0.7, circle2)
+			self:DrawImageRotated(viewPort, circle1.handle, scrX, scrY, outerSize * 2, outerSize * 2, -0.7, circle1)
+			self:DrawImageRotated(viewPort, circle2.handle, scrX, scrY, outerSize * 2, outerSize * 2, 0.7, circle2)
 		else
-			self:DrawImageRotated(self.jewelShadedOuterRing, scrX, scrY, outerSize * 2, outerSize * 2, -0.7)
-			self:DrawImageRotated(self.jewelShadedOuterRingFlipped, scrX, scrY, outerSize * 2, outerSize * 2, 0.7)
-			self:DrawImageRotated(self.jewelShadedInnerRing, scrX, scrY, innerSize * 2, innerSize * 2, -0.7)
-			self:DrawImageRotated(self.jewelShadedInnerRingFlipped, scrX, scrY, innerSize * 2, innerSize * 2, 0.7)
+			self:DrawImageRotated(viewPort, self.jewelShadedOuterRing, scrX, scrY, outerSize * 2, outerSize * 2, -0.7)
+			self:DrawImageRotated(viewPort, self.jewelShadedOuterRingFlipped, scrX, scrY, outerSize * 2, outerSize * 2, 0.7)
+			self:DrawImageRotated(viewPort, self.jewelShadedInnerRing, scrX, scrY, innerSize * 2, innerSize * 2, -0.7)
+			self:DrawImageRotated(viewPort, self.jewelShadedInnerRingFlipped, scrX, scrY, innerSize * 2, innerSize * 2, 0.7)
 		end
 	end
 
@@ -1473,8 +1473,8 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 					and keystoneName == keystoneNode.name -- keystoneMap contains both TitleCase and lowercase names, so we only need to draw once
 					and keystoneNode.x and keystoneNode.y then
 					local keyX, keyY = treeToScreen(keystoneNode.x, keystoneNode.y)
-					self:DrawImageRotated(self.jewelShadedOuterRing, keyX, keyY, outerSize * 2, outerSize * 2,  -0.7)
-					self:DrawImageRotated(self.jewelShadedOuterRingFlipped, keyX, keyY, outerSize * 2, outerSize * 2, 0.7)
+					self:DrawImageRotated(viewPort, self.jewelShadedOuterRing, keyX, keyY, outerSize * 2, outerSize * 2,  -0.7)
+					self:DrawImageRotated(viewPort, self.jewelShadedOuterRingFlipped, keyX, keyY, outerSize * 2, outerSize * 2, 0.7)
 				end
 			end
 		end
@@ -1506,7 +1506,14 @@ function PassiveTreeViewClass:DrawAsset(data, x, y, scale, isHalf)
 	end
 end
 
-function PassiveTreeViewClass:DrawImageRotated(handle, x, y, width, height, angle, data)
+function PassiveTreeViewClass:DrawImageRotated(viewPort, handle, x, y, width, height, angle, data)
+	-- An off-screen ring should never keep the tree animating. Use the
+	-- half-diagonal so even the corners stay outside throughout rotation.
+	local radius = math.sqrt(width * width + height * height) / 2
+	if x + radius < viewPort.x or x - radius > viewPort.x + viewPort.width
+		or y + radius < viewPort.y or y - radius > viewPort.y + viewPort.height then
+		return
+	end
 	if main.showAnimations == false then
 		-- Skip rotation and animation
 		if data then

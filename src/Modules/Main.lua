@@ -392,29 +392,47 @@ end
 
 local function waitOnIdleTree(self, width, height)
 	local build = self.mode == "BUILD" and self.modes.BUILD
+	-- Finish a frame after any queued work drains. For example, an image can
+	-- finish loading between frames, or a button can change the tree after draw.
+	local previousTree = self.idleTree
+	self.idleTree = nil
 	if not build or build.viewMode ~= "TREE" or self.newMode or not build.treeTab then
-		self.treeIdleSince = nil
 		return
 	end
-	local x, y = GetCursorPos()
-	local now = GetTime()
 	local tree = build.treeTab
-	if not self.treeIdleSince or x ~= self.treeIdleX or y ~= self.treeIdleY or self.inputEvents[1]
-		or width ~= self.screenW or height ~= self.screenH or IsKeyDown("LEFTBUTTON")
-		or self.selControl or build.selControl or tree.selControl or self.popups[1]
+	local calcs = build.calcsTab
+	if self.inputEvents[1] or IsKeyDown("LEFTBUTTON") or tree.viewer.dragging
+		or self.selControl or build.selControl or self.popups[1]
+		or (tree.selControl and tree.selControl ~= tree.controls.treeSearch)
 		or (self.toastMessages[1] and self.toastMode ~= "SHOWN")
 		or launch.promptMsg or launch.doRestart or launch.updateErrMsg
 		or (launch.updateAvailable and not self.updateAvailableShown)
 		or next(self.onFrameFuncs) or next(launch.subScripts) or GetAsyncCount() > 0
-		or build.buildFlag or tree.viewer.dragging
-		or (tree.viewer.showHeatMap and (build.calcsTab.powerBuildFlag or build.calcsTab.powerBuilder)) then
-		self.treeIdleSince = now
-		self.treeIdleX, self.treeIdleY = x, y
-	elseif now - self.treeIdleSince >= 1000 then
-		-- A static tree needs no frames until input or a scheduled check. Keep
-		-- rotating jewel rings live, and let the runtime dispatch wake events.
-		waitForInput(self.animating and 50 or launch:TimeUntilUpdate())
+		or build.buildFlag or tree.jumpToNode or tree.viewer.searchStr ~= tree.viewer.searchStrCached
+		or (tree.viewer.showHeatMap and (calcs.powerBuildFlag or calcs.powerBuilder
+			or (calcs.pathPowerQueue and tree.controls.powerReportList.shown))) then
+		return
 	end
+
+	local x, y = GetCursorPos()
+	local moved = x ~= self.treeIdleX or y ~= self.treeIdleY
+	self.treeIdleX, self.treeIdleY = x, y
+	self.idleTree = tree
+	if previousTree ~= tree or moved or width ~= self.screenW or height ~= self.screenH then
+		return
+	end
+
+	-- Windows input interrupts the wait. Only schedule a frame if something
+	-- changes with time, such as a visible jewel ring or the search caret.
+	local timeout = launch:TimeUntilUpdate()
+	if self.animating then
+		timeout = math.min(timeout or 50, 50)
+	end
+	if tree.selControl then
+		local nextBlink = 500 - (GetTime() - tree.selControl.blinkStart) % 500
+		timeout = math.min(timeout or nextBlink, nextBlink)
+	end
+	waitForInput(timeout)
 end
 
 function main:OnFrame()
