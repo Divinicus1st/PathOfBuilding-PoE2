@@ -382,10 +382,9 @@ if jit and jit.os == "Windows" and GetAsyncCount then
 			unsigned long __stdcall MsgWaitForMultipleObjectsEx(unsigned long, const void *, unsigned long, unsigned long, unsigned long);
 		]]
 		local user32 = ffi.load("user32")
-		local allInput, inputAvailable = 0x04FF, 0x04
+		local allInput, inputAvailable, infinite = 0x04FF, 0x04, 0xFFFFFFFF
 		return function(timeout)
-			-- A timeout also refreshes changes that don't arrive as window messages.
-			user32.MsgWaitForMultipleObjectsEx(0, nil, timeout, allInput, inputAvailable)
+			user32.MsgWaitForMultipleObjectsEx(0, nil, timeout or infinite, allInput, inputAvailable)
 		end
 	end)
 	if ok then waitForInput = wait end
@@ -402,22 +401,26 @@ local function waitOnIdleTree(self, width, height)
 	local tree = build.treeTab
 	if not self.treeIdleSince or x ~= self.treeIdleX or y ~= self.treeIdleY or self.inputEvents[1]
 		or width ~= self.screenW or height ~= self.screenH or IsKeyDown("LEFTBUTTON")
-		or self.popups[1] or (self.toastMessages[1] and self.toastMode ~= "SHOWN")
-		or launch.promptMsg or launch.doRestart
+		or self.selControl or build.selControl or tree.selControl or self.popups[1]
+		or (self.toastMessages[1] and self.toastMode ~= "SHOWN")
+		or launch.promptMsg or launch.doRestart or launch.updateErrMsg
+		or (launch.updateAvailable and not self.updateAvailableShown)
 		or next(self.onFrameFuncs) or next(launch.subScripts) or GetAsyncCount() > 0
 		or build.buildFlag or tree.viewer.dragging
 		or (tree.viewer.showHeatMap and (build.calcsTab.powerBuildFlag or build.calcsTab.powerBuilder)) then
 		self.treeIdleSince = now
 		self.treeIdleX, self.treeIdleY = x, y
 	elseif now - self.treeIdleSince >= 1000 then
-		-- Jewel rings rotate slowly, but still need more frames than a static tree.
-		waitForInput(tree.viewer.animating and 50 or 250)
+		-- A static tree needs no frames until input or a scheduled check. Keep
+		-- rotating jewel rings live, and let the runtime dispatch wake events.
+		waitForInput(self.animating and 50 or launch:TimeUntilUpdate())
 	end
 end
 
 function main:OnFrame()
 	local width, height = GetVirtualScreenSize()
 	if waitForInput then waitOnIdleTree(self, width, height) end
+	self.animating = false
 	self.screenW, self.screenH = width, height
 
 	if self.screenH > self.screenW then

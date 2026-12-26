@@ -231,7 +231,6 @@ end
 ---@param viewPort any
 ---@param inputEvents any
 function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
-	self.animating = false
 	local spec = build.spec
 	---@type PassiveTree
 	local tree = spec.tree
@@ -1518,7 +1517,7 @@ function PassiveTreeViewClass:DrawImageRotated(handle, x, y, width, height, angl
 		return
 	end
 
-	self.animating = true
+	main.animating = true
 	local t = GetTime() * 0.00003
 	local rot = angle * t
 

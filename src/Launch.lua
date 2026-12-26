@@ -120,6 +120,13 @@ function launch:OnExit()
 	end
 end
 
+-- An idle tree may wait for window input until the next scheduled update.
+function launch:TimeUntilUpdate()
+	if not self.devMode then
+		return math.max(0, 1000*60*60*12 - (GetTime() - self.lastUpdateCheck))
+	end
+end
+
 function launch:OnFrame()
 	if self.main then
 		if self.main.OnFrame then
@@ -144,7 +151,7 @@ function launch:OnFrame()
 		DrawString(0, screenH/2, "CENTER", 24, "FIXED", self.doRestart)
 		Restart()
 	end
-	if not self.devMode and (GetTime() - self.lastUpdateCheck) > 1000*60*60*12 then
+	if self:TimeUntilUpdate() == 0 then
 		-- Do an update check every 12 hours if the user keeps the program open
 		self:CheckForUpdate(true)
 	end
