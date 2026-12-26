@@ -1283,23 +1283,20 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 		if self.searchStrResults[nodeId] then
 			-- Node matches the search string, show the highlight circle
 			SetDrawLayer(nil, 30)
-			local rgbColor = rgbColor or {1, 0, 0}
-			SetDrawColor(rgbColor[1], rgbColor[2], rgbColor[3])
+			SetDrawColor(1, 0, 0)
 			local size = 140 * scale / self.zoom ^ 0.2
 
 			if main.edgeSearchHighlight then
 				-- Snap node matches to the edge of the viewPort
 				local peekaboo_ratio = 1.15
 				local scaled_down_ratio = 0.6667
-				local wide_cull = {viewPort.x - size / peekaboo_ratio, viewPort.x + viewPort.width - size * peekaboo_ratio}
-				local high_cull = {viewPort.y - size / peekaboo_ratio, viewPort.y + viewPort.height - size * peekaboo_ratio}
-				local newX = m_min(m_max(scrX - size, wide_cull[1]), wide_cull[2])
-				local newY = m_min(m_max(scrY - size, high_cull[1]), high_cull[2])
+				local newX = m_min(m_max(scrX - size, viewPort.x - size / peekaboo_ratio), viewPort.x + viewPort.width - size * peekaboo_ratio)
+				local newY = m_min(m_max(scrY - size, viewPort.y - size / peekaboo_ratio), viewPort.y + viewPort.height - size * peekaboo_ratio)
 
 				if newX ~= scrX - size or newY ~= scrY - size then
-				size = size * scaled_down_ratio
-				newX = newX + size / 2
-				newY = newY + size / 2
+					size = size * scaled_down_ratio
+					newX = newX + size / 2
+					newY = newY + size / 2
 				end
 				DrawImage(self.highlightRing, newX, newY, size * 2, size * 2)
 			else
