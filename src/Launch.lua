@@ -136,7 +136,7 @@ function launch:OnExit()
 	end
 end
 
--- An idle tree may wait for window input until the next scheduled update.
+-- An idle tab may wait for window input until the next scheduled update.
 function launch:TimeUntilUpdate()
 	if not self.devMode then
 		return math.max(0, 1000*60*60*12 - (GetTime() - self.lastUpdateCheck))
