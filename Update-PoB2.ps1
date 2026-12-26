@@ -30,8 +30,8 @@ $oldFiles = @{}
 foreach ($item in $old.PoBVersion.File) { $oldFiles[$item.name] = $item.sha1 }
 switch ($Branch) {
     'personal' {
-        $revision = 'c957b8645a946980ea044d001c5f33c9991efbcc'
-        $digest = 'e0728ac98f53f2d3b9f72bb8baf839404fa8091905534c7b10197a03cc83f4d5'
+        $revision = '86dba1fa8f4763984300bde09593727a809fcd8c'
+        $digest = 'eb9dfff9cca0d5075ce8afb73b85cbeb65cd392d5eceedf375a3ec8b6c510c12'
     }
     'optimize-tree' {
         $revision = 'bedb26c837d7890fde6058455c29cf155a777f2d'
@@ -170,9 +170,11 @@ try {
         }
         # Retire only unchanged shield tables and superseded experimental helpers.
         if ($version -eq '0.28.1') {
-            foreach ($name in 'Data/Bases/shield.lua','Data/Uniques/shield.lua','Modules/PassiveCPU.lua','Modules/PassivePool.lua','Modules/PassiveWorker.lua') {
+            foreach ($name in 'Data/Bases/shield.lua','Data/Uniques/shield.lua','Modules/PassiveCPU.lua','Modules/PassivePool.lua','Modules/PassiveWorker.lua',
+                'Modules/PowerReportStats.lua','_SimpleGraphic.def.lua') {
+                if ($name -eq '_SimpleGraphic.def.lua' -and (Test-Path -LiteralPath (Join-Path $program 'HeadlessWrapper.lua'))) { continue }
                 $target = Join-Path $program $name
-                if ($oldFiles[$name] -and (Test-Path -LiteralPath $target -PathType Leaf) -and
+                if ($oldFiles[$name] -and $name -notin $new.PoBVersion.File.name -and (Test-Path -LiteralPath $target -PathType Leaf) -and
                     (Get-PoBFileDigest $target) -eq $oldFiles[$name]) {
                     $files[$target] = Join-Path $stage ([string]$files.Count + '.retired')
                 }
