@@ -66,19 +66,52 @@ local function checkForScalarMultiplier(modOrGroup, modList)
 	return 1 + scale / 100
 end
 
-local function isGlobalEffect(modOrGroup)
-	local modList = modOrGroup.name and { modOrGroup } or modOrGroup
-	for _, mod in ipairs(modList) do
-		for _, tag in ipairs(mod) do
-			if tag.type == "GlobalEffect" then
-				return true
-			end
+local function hasGlobalTag(mod)
+	for _, tag in ipairs(mod) do
+		if tag.type == "GlobalEffect" then
+			return true
 		end
 	end
 	return false
 end
+
+local function isGlobalEffect(modOrGroup)
+	if modOrGroup.name then
+		return hasGlobalTag(modOrGroup)
+	end
+	for _, mod in ipairs(modOrGroup) do
+		if hasGlobalTag(mod) then
+			return true
+		end
+	end
+	return false
+end
+
+-- Keep at most one result per stat set during this node power pass. A
+-- passive can change gem levels or quality, so check the inputs on each use.
+local function skillStatsFor(env, skill, effect, set, extraStats)
+	local cache = env.passiveSetup and env.passiveSetup.skillStats
+	local altQuality = env.useAltGemQualityStats
+	if not cache or (extraStats and extraStats[1]) then
+		-- mergeStatSet writes the extra stats into the result.
+		return calcLib.buildSkillInstanceStats(skill, effect, set, altQuality)
+	end
+	local defaults = (skill.srcInstance or skill).useDefaultCurseStats
+	local entry = cache[set]
+	if entry and entry.effect == effect and entry.level == skill.level and entry.quality == skill.quality
+		and entry.actorLevel == skill.actorLevel and entry.altQuality == altQuality and entry.defaults == defaults then
+		return entry.stats
+	end
+	local stats = calcLib.buildSkillInstanceStats(skill, effect, set, altQuality)
+	cache[set] = {
+		effect = effect, level = skill.level, quality = skill.quality, actorLevel = skill.actorLevel,
+		altQuality = altQuality, defaults = defaults, stats = stats,
+	}
+	return stats
+end
+
 local function mergeStatSet(set, onlyGlobals, skillEffect, grantedEffect, env, extraStats, modList, selectedGlobalStats)
-		local stats = calcLib.buildSkillInstanceStats(skillEffect, grantedEffect, set, env.useAltGemQualityStats)
+		local stats = skillStatsFor(env, skillEffect, grantedEffect, set, extraStats)
 		if extraStats and extraStats[1] then
 			for _, stat in pairs(extraStats) do
 				stats[stat.key] = (stats[stat.key] or 0) + stat.value
@@ -530,7 +563,7 @@ function calcs.buildActiveSkillModList(env, activeSkill)
 		activeSkill.disableReason = "This skill requires a Shield"
 	end
 
-	local skillStats = calcLib.buildSkillInstanceStats(activeEffect, activeGrantedEffect, activeStatSet, env.useAltGemQualityStats)
+	local skillStats = skillStatsFor(env, activeEffect, activeGrantedEffect, activeStatSet)
 
 	-- initialize weapon flags
 	activeSkill.weapon1Flags = 0

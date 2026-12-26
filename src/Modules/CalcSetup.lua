@@ -984,7 +984,13 @@ function calcs.initEnv(build, mode, override, specEnv)
 	end
 	classStats = env.spec.tree.characterData and env.spec.tree.characterData[env.classId] or env.spec.tree.classes[env.classId]
 
-	if not cachedPlayerDB then
+	if specEnv and specEnv.basePlayerDB then
+		-- Each candidate (including trigger and weapon set calculations) must
+		-- be free to change its own modifier lists, conditions and multipliers.
+		env.passiveSetup = specEnv
+		mergeDB(modDB, specEnv.basePlayerDB)
+		mergeDB(enemyDB, specEnv.baseEnemyDB)
+	elseif not cachedPlayerDB then
 		-- Initialise modifier database with base values
 		for _, stat in pairs({"Str","Dex","Int"}) do
 			modDB:NewMod(stat, "BASE", classStats["base_"..stat:lower()], "Base")
@@ -2743,7 +2749,7 @@ function calcs.initEnv(build, mode, override, specEnv)
 					contextOverride.weaponSet = otherSet
 					contextOverride.mainSocketGroup = otherSetMainGroup
 					contextOverride.skipWeaponSetContexts = true
-					local weaponSetEnv = calcs.initEnv(build, contextMode, contextOverride)
+					local weaponSetEnv = calcs.initEnv(build, contextMode, contextOverride, env.passiveSetup)
 					env.weaponSetEnvs[otherSet] = weaponSetEnv
 					setEnvs[otherSet] = weaponSetEnv
 				end
