@@ -372,8 +372,53 @@ function main:Shutdown()
 	self:SaveSettings()
 end
 
+-- SimpleGraphic still runs Lua to build the draw list for an unchanged frame.
+-- Wait for input without pumping messages here. The runtime owns event dispatch.
+local waitForInput
+if jit and jit.os == "Windows" and GetAsyncCount then
+	local ok, wait = pcall(function()
+		local ffi = require("ffi")
+		ffi.cdef[[
+			unsigned long __stdcall MsgWaitForMultipleObjectsEx(unsigned long, const void *, unsigned long, unsigned long, unsigned long);
+		]]
+		local user32 = ffi.load("user32")
+		local allInput, inputAvailable = 0x04FF, 0x04
+		return function(timeout)
+			-- A timeout also refreshes changes that don't arrive as window messages.
+			user32.MsgWaitForMultipleObjectsEx(0, nil, timeout, allInput, inputAvailable)
+		end
+	end)
+	if ok then waitForInput = wait end
+end
+
+local function waitOnIdleTree(self, width, height)
+	local build = self.mode == "BUILD" and self.modes.BUILD
+	if not build or build.viewMode ~= "TREE" or self.newMode or not build.treeTab then
+		self.treeIdleSince = nil
+		return
+	end
+	local x, y = GetCursorPos()
+	local now = GetTime()
+	local tree = build.treeTab
+	if not self.treeIdleSince or x ~= self.treeIdleX or y ~= self.treeIdleY or self.inputEvents[1]
+		or width ~= self.screenW or height ~= self.screenH or IsKeyDown("LEFTBUTTON")
+		or self.popups[1] or (self.toastMessages[1] and self.toastMode ~= "SHOWN")
+		or launch.promptMsg or launch.doRestart
+		or next(self.onFrameFuncs) or next(launch.subScripts) or GetAsyncCount() > 0
+		or build.buildFlag or tree.viewer.dragging
+		or (tree.viewer.showHeatMap and (build.calcsTab.powerBuildFlag or build.calcsTab.powerBuilder)) then
+		self.treeIdleSince = now
+		self.treeIdleX, self.treeIdleY = x, y
+	elseif now - self.treeIdleSince >= 1000 then
+		-- Jewel rings rotate slowly, but still need more frames than a static tree.
+		waitForInput(tree.viewer.animating and 50 or 250)
+	end
+end
+
 function main:OnFrame()
-	self.screenW, self.screenH = GetVirtualScreenSize()
+	local width, height = GetVirtualScreenSize()
+	if waitForInput then waitOnIdleTree(self, width, height) end
+	self.screenW, self.screenH = width, height
 
 	if self.screenH > self.screenW then
 		self.portraitMode = true
