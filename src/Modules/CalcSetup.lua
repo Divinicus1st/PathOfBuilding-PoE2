@@ -2715,13 +2715,24 @@ function calcs.initEnv(build, mode, override, specEnv)
 		-- some active skills, like those granted by support gems depend on the stats of other gems,
 		-- which means we have to do them last.
 		local deferredActiveSkills = {}
+		-- A node power calculation only consumes the skills belonging to the
+		-- auxiliary set. Other groups will be replaced by their owning set's
+		-- skills below. Keep all groups for validation and Full DPS, and keep
+		-- mines which can set an enemy-wide multiplier during skill setup.
+		local auxiliary = env.passiveSetup and override.skipWeaponSetContexts
 		-- Build skill modifier lists
 		for _, activeSkill in pairs(env.player.activeSkillList) do
+			local group = activeSkill.socketGroup
+			local source = activeSkill.activeEffect.srcInstance
+			if auxiliary and group and group.usingSkillSet ~= env.weaponSet and not (source and source.skillMineCount) then
+				goto continueSkill
+			end
 			if activeSkill.activeEffect.gemData and activeSkill.activeEffect.gemData.grantedEffect.support then
 				table.insert(deferredActiveSkills, activeSkill)
 			else
 				calcs.buildActiveSkillModList(env, activeSkill)
 			end
+			::continueSkill::
 		end
 		for _, activeSkill in ipairs(deferredActiveSkills) do
 			calcs.buildActiveSkillModList(env, activeSkill)
